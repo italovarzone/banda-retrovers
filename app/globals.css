@@ -680,9 +680,12 @@ img {
 /* ───────────── About ───────────── */
 .about {
   display: grid;
-  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
-  gap: clamp(2rem, 5vw, 4rem);
-  align-items: center;
+  grid-template-columns: 1fr;
+  gap: clamp(2.5rem, 5vw, 3.5rem);
+}
+.about-text {
+  max-width: 860px;
+  margin-inline: auto;
 }
 .about-photo {
   position: relative;
@@ -702,7 +705,7 @@ img {
 }
 .about-photo-frame {
   position: relative;
-  aspect-ratio: 4 / 5;
+  aspect-ratio: 3 / 2;
   border-radius: calc(var(--radius) + 4px);
   overflow: hidden;
   background: var(--card);
@@ -1069,8 +1072,6 @@ img {
     grid-template-columns: 1fr;
   }
   .about-photo {
-    max-width: 520px;
-    margin-inline: auto;
     width: calc(100% - 14px);
   }
   .about-badge {

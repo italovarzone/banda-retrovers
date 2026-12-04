@@ -243,7 +243,7 @@ export default async function Page() {
         <div className="about">
           <figure className="about-photo" data-reveal>
             <div className="about-photo-frame">
-              <Image src="/images/sobre-banda.webp" alt={`Integrantes da ${band.name}`} fill className="img" sizes="(max-width: 900px) 92vw, 45vw" />
+              <Image src="/images/sobre-banda.webp" alt={`Integrantes da ${band.name}`} fill className="img" sizes="(max-width: 1240px) 96vw, 1200px" quality={90} />
             </div>
             {band.members.length > 1 && (
               <figcaption className="about-badge">
