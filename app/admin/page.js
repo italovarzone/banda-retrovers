@@ -1,28 +1,60 @@
 'use client'
 
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useCallback, useRef, createContext, useContext } from 'react'
+import {
+  Alert, AppBar, Autocomplete, Avatar, Box, BottomNavigation, BottomNavigationAction, Button,
+  ButtonBase, Card, CardActionArea, CardActions, CardContent, CardMedia, Checkbox, Chip, CircularProgress,
+  Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Divider, Drawer, Fab, FormControlLabel,
+  IconButton, InputAdornment, LinearProgress, List, ListItem, ListItemAvatar, ListItemButton, ListItemIcon,
+  ListItemText, Menu, MenuItem, Paper, Skeleton, Snackbar, Stack as MuiStack, Switch, TextField, ToggleButton,
+  ToggleButtonGroup, Toolbar, Tooltip, Typography as MuiTypography, useMediaQuery, Fade, Grow,
+} from '@mui/material'
+import { alpha, useTheme } from '@mui/material/styles'
+import AddRounded from '@mui/icons-material/AddRounded'
+import AutoAwesomeRounded from '@mui/icons-material/AutoAwesomeRounded'
+import BlockRounded from '@mui/icons-material/BlockRounded'
+import BoltRounded from '@mui/icons-material/BoltRounded'
+import CalendarMonthRounded from '@mui/icons-material/CalendarMonthRounded'
+import CheckCircleRounded from '@mui/icons-material/CheckCircleRounded'
+import CheckRounded from '@mui/icons-material/CheckRounded'
+import ChevronLeftRounded from '@mui/icons-material/ChevronLeftRounded'
+import ChevronRightRounded from '@mui/icons-material/ChevronRightRounded'
+import CloseRounded from '@mui/icons-material/CloseRounded'
+import ContentCopyRounded from '@mui/icons-material/ContentCopyRounded'
+import DeleteOutlineRounded from '@mui/icons-material/DeleteOutlineRounded'
+import EditRounded from '@mui/icons-material/EditRounded'
+import EventRounded from '@mui/icons-material/EventRounded'
+import GroupsRounded from '@mui/icons-material/GroupsRounded'
+import ImageRounded from '@mui/icons-material/ImageRounded'
+import InsightsRounded from '@mui/icons-material/InsightsRounded'
+import KeyRounded from '@mui/icons-material/KeyRounded'
+import LibraryMusicRounded from '@mui/icons-material/LibraryMusicRounded'
+import LocationOnRounded from '@mui/icons-material/LocationOnRounded'
+import LockOpenRounded from '@mui/icons-material/LockOpenRounded'
+import LockRounded from '@mui/icons-material/LockRounded'
+import LogoutRounded from '@mui/icons-material/LogoutRounded'
+import MusicNoteRounded from '@mui/icons-material/MusicNoteRounded'
+import PaymentsRounded from '@mui/icons-material/PaymentsRounded'
+import RestartAltRounded from '@mui/icons-material/RestartAltRounded'
+import StarRounded from '@mui/icons-material/StarRounded'
+import StorefrontRounded from '@mui/icons-material/StorefrontRounded'
+import SyncRounded from '@mui/icons-material/SyncRounded'
+import UploadRounded from '@mui/icons-material/UploadRounded'
+import VisibilityOffRounded from '@mui/icons-material/VisibilityOffRounded'
+import VisibilityRounded from '@mui/icons-material/VisibilityRounded'
+import WarningAmberRounded from '@mui/icons-material/WarningAmberRounded'
+import TrendingUpRounded from '@mui/icons-material/TrendingUpRounded'
 
-const NAV_H = 60
-const TOP_H = 56
+const DRAWER_W = 240
 
-const C = {
-  bg: '#0b0d10',
-  card: '#121417',
-  surface: '#1a1d22',
-  accent: '#b89607',
-  accentText: '#d6c25b',
-  accentDim: 'rgba(184,150,7,0.12)',
-  text: '#f1f5f9',
-  muted: '#9aa3ad',
-  soft: '#cbd5e1',
-  border: 'rgba(255,255,255,0.08)',
-  danger: '#f87171',
-  dangerDim: 'rgba(248,113,113,0.10)',
-  dangerBorder: 'rgba(248,113,113,0.28)',
-  successDim: 'rgba(74,222,128,0.10)',
-  successBorder: 'rgba(74,222,128,0.30)',
-  success: '#4ade80',
+// MUI v9 não aceita mais "system props" direto nos componentes: repassa via sx
+function Stack({ alignItems, justifyContent, flexWrap, sx, ...props }) {
+  return <MuiStack sx={{ alignItems, justifyContent, flexWrap, ...sx }} {...props} />
 }
+function Typography({ fontWeight, lineHeight, fontStyle, sx, ...props }) {
+  return <MuiTypography sx={{ fontWeight, lineHeight, fontStyle, ...sx }} {...props} />
+}
+const SOFT = '#cbd5e1'
 
 // ─── helpers ──────────────────────────────────────────────────────────────────
 
@@ -41,10 +73,7 @@ function normalizeImageName(image) {
 function imgSrc(image) {
   if (!image) return null
   if (image.startsWith('http')) return image
-  // Drive by-ID direto
   if (/^\/api\/images\/[^?/]+$/.test(image)) return image
-  // qualquer outro formato → normaliza e passa pelo by-name
-  // (by-name checa local primeiro, depois Drive)
   const name = normalizeImageName(image)
   return `/api/images/by-name?name=${encodeURIComponent(name)}`
 }
@@ -67,121 +96,175 @@ function fmtDate(iso) {
   }
 }
 
+const stripExt = (name) => String(name || '').replace(/\.[^.]+$/, '')
+const fmtBRL0 = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
+const fmtBRL2 = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 })
+
 const EMPTY_SHOW = { id: '', venue: '', city: '', date: '', description: '', link: '', postUrl: '', image: '', valor: '', tipo: '', particular: false }
 
-// ─── atoms ────────────────────────────────────────────────────────────────────
+// ─── feedback global (confirmação + snackbar) ────────────────────────────────
 
-function ErrorMsg({ msg }) {
-  if (!msg) return null
-  return (
-    <div style={{ background: C.dangerDim, border: `1px solid ${C.dangerBorder}`, borderRadius: '10px', padding: '0.65rem 0.9rem', color: C.danger, fontSize: '13px', marginBottom: '1rem' }}>
-      {msg}
-    </div>
-  )
-}
+const FeedbackCtx = createContext({ confirm: async () => false, notify: () => {} })
+const useFeedback = () => useContext(FeedbackCtx)
 
-function SuccessMsg({ msg }) {
-  if (!msg) return null
-  return (
-    <div style={{ background: C.successDim, border: `1px solid ${C.successBorder}`, borderRadius: '10px', padding: '0.65rem 0.9rem', color: C.success, fontSize: '13px', marginBottom: '1rem' }}>
-      {msg}
-    </div>
-  )
-}
+function FeedbackProvider({ children }) {
+  const [dialog, setDialog] = useState(null)
+  const [snack, setSnack] = useState(null)
+  const resolver = useRef(null)
 
-function Field({ label, children, required }) {
+  const confirm = useCallback((opts) => new Promise(resolve => {
+    resolver.current = resolve
+    setDialog(typeof opts === 'string' ? { title: opts } : opts)
+  }), [])
+
+  const notify = useCallback((message, severity = 'success') => {
+    setSnack({ message, severity, key: Date.now() })
+  }, [])
+
+  function close(result) {
+    resolver.current?.(result)
+    resolver.current = null
+    setDialog(null)
+  }
+
   return (
-    <div style={{ marginBottom: '1rem' }}>
-      <label style={{ display: 'block', color: C.soft, fontSize: '11px', fontWeight: 700, marginBottom: '0.35rem', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-        {label}{required && ' *'}
-      </label>
+    <FeedbackCtx.Provider value={{ confirm, notify }}>
       {children}
-    </div>
-  )
-}
-
-const inputStyle = {
-  width: '100%', background: C.surface, border: `1px solid ${C.border}`,
-  borderRadius: '10px', padding: '0.7rem 0.85rem', color: C.text,
-  fontSize: '15px', boxSizing: 'border-box', outline: 'none',
-}
-
-function TextInput({ label, value, onChange, type = 'text', required, placeholder }) {
-  return (
-    <Field label={label} required={required}>
-      <input type={type} value={value} onChange={e => onChange(e.target.value)}
-        placeholder={placeholder} style={inputStyle} required={required} />
-    </Field>
-  )
-}
-
-function Textarea({ label, value, onChange, rows = 6, onGenerate, generating }) {
-  return (
-    <Field label={label}>
-      <div style={{ position: 'relative' }}>
-        <textarea value={value} onChange={e => onChange(e.target.value)}
-          rows={rows} style={{ ...inputStyle, resize: 'vertical', paddingBottom: onGenerate ? '2.6rem' : undefined }} />
-        {onGenerate && (
-          <button type="button" onClick={onGenerate} disabled={generating}
-            style={{ position: 'absolute', bottom: '8px', right: '8px', background: C.accentDim, border: `1px solid rgba(184,150,7,0.35)`, borderRadius: '6px', padding: '4px 10px', color: generating ? C.muted : C.accentText, fontSize: '12px', fontWeight: 700, cursor: generating ? 'not-allowed' : 'pointer', display: 'flex', alignItems: 'center', gap: '5px', transition: 'opacity 0.15s' }}>
-            <i className={generating ? 'fa-solid fa-spinner fa-spin' : 'fa-solid fa-wand-magic-sparkles'} />
-            {generating ? 'Gerando...' : 'Gerar'}
-          </button>
+      <Dialog open={!!dialog} onClose={() => close(false)} maxWidth="xs" fullWidth>
+        <DialogTitle sx={{ fontWeight: 800 }}>{dialog?.title}</DialogTitle>
+        {dialog?.message && (
+          <DialogContent><DialogContentText>{dialog.message}</DialogContentText></DialogContent>
         )}
-      </div>
-    </Field>
+        <DialogActions sx={{ px: 3, pb: 2 }}>
+          <Button color="inherit" onClick={() => close(false)}>Voltar</Button>
+          <Button variant="contained" color={dialog?.danger ? 'error' : 'primary'} onClick={() => close(true)}>
+            {dialog?.confirmLabel || 'Confirmar'}
+          </Button>
+        </DialogActions>
+      </Dialog>
+      <Snackbar
+        key={snack?.key}
+        open={!!snack}
+        autoHideDuration={3200}
+        onClose={() => setSnack(null)}
+        anchorOrigin={{ vertical: 'top', horizontal: 'center' }}
+      >
+        {snack ? <Alert variant="filled" severity={snack.severity} onClose={() => setSnack(null)} sx={{ width: '100%' }}>{snack.message}</Alert> : undefined}
+      </Snackbar>
+    </FeedbackCtx.Provider>
   )
 }
 
-function PrimaryBtn({ children, onClick, disabled, type = 'button', style: extra }) {
+// ─── sheet responsivo (gaveta inferior no celular, diálogo no desktop) ───────
+
+function Sheet({ open, onClose, title, children, actions }) {
+  const theme = useTheme()
+  const desktop = useMediaQuery(theme.breakpoints.up('md'))
+
+  const header = (
+    <Box sx={{ px: 2.5, pt: desktop ? 2.25 : 1, pb: 1.25, flexShrink: 0 }}>
+      {!desktop && (
+        <Box sx={{ width: 40, height: 4, borderRadius: 2, bgcolor: 'divider', mx: 'auto', mb: 1.5 }} />
+      )}
+      <Stack direction="row" alignItems="center" justifyContent="space-between">
+        <Typography variant="h6">{title}</Typography>
+        <IconButton onClick={onClose} size="small" aria-label="Fechar"><CloseRounded /></IconButton>
+      </Stack>
+    </Box>
+  )
+  const body = <Box sx={{ px: 2.5, pb: actions ? 1 : 3, overflowY: 'auto', flex: 1 }}>{children}</Box>
+  const footer = actions && (
+    <Box sx={{ px: 2.5, py: 1.75, borderTop: 1, borderColor: 'divider', flexShrink: 0, display: 'flex', gap: 1 }}>
+      {actions}
+    </Box>
+  )
+
+  if (desktop) {
+    return (
+      <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm" slotProps={{ paper: { sx: { maxHeight: '88vh' } } }}>
+        {header}{body}{footer}
+      </Dialog>
+    )
+  }
   return (
-    <button type={type} onClick={onClick} disabled={disabled}
-      style={{ background: disabled ? '#5a4a05' : C.accent, color: '#0b0d10', border: 'none', borderRadius: '12px', padding: '0.8rem 1.25rem', fontWeight: 800, fontSize: '15px', cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.7 : 1, ...extra }}>
-      {children}
-    </button>
+    <Drawer
+      anchor="bottom"
+      open={open}
+      onClose={onClose}
+      slotProps={{ paper: { sx: { borderRadius: '20px 20px 0 0', maxHeight: '92dvh', display: 'flex', flexDirection: 'column' } } }}
+    >
+      {header}{body}{footer}
+    </Drawer>
   )
 }
 
-function GhostBtn({ children, onClick, type = 'button', danger }) {
+function EmptyState({ icon, title, subtitle, action }) {
   return (
-    <button type={type} onClick={onClick}
-      style={{ background: 'transparent', color: danger ? C.danger : C.soft, border: `1px solid ${danger ? C.dangerBorder : C.border}`, borderRadius: '10px', padding: '0.7rem 1rem', fontWeight: 700, fontSize: '14px', cursor: 'pointer' }}>
-      {children}
-    </button>
+    <Fade in>
+      <Stack alignItems="center" spacing={1.25} sx={{ py: 8, px: 2, textAlign: 'center', color: 'text.secondary' }}>
+        <Avatar sx={{ width: 64, height: 64, bgcolor: t => alpha(t.palette.primary.main, 0.12), color: 'primary.light' }}>
+          {icon}
+        </Avatar>
+        <Typography variant="subtitle1" color="text.primary" fontWeight={700}>{title}</Typography>
+        {subtitle && <Typography variant="body2">{subtitle}</Typography>}
+        {action}
+      </Stack>
+    </Fade>
+  )
+}
+
+function ListSkeleton({ rows = 4, height = 88 }) {
+  return (
+    <Stack spacing={1.25}>
+      {Array.from({ length: rows }).map((_, i) => (
+        <Skeleton key={i} variant="rounded" height={height} sx={{ borderRadius: 4 }} />
+      ))}
+    </Stack>
+  )
+}
+
+function AddFab({ onClick, label }) {
+  return (
+    <Fab
+      color="primary"
+      variant="extended"
+      onClick={onClick}
+      sx={{
+        position: 'fixed',
+        right: { xs: 16, md: 32 },
+        bottom: { xs: 'calc(72px + env(safe-area-inset-bottom))', md: 32 },
+        boxShadow: t => `0 10px 30px ${alpha(t.palette.primary.main, 0.45)}`,
+        zIndex: 20,
+      }}
+    >
+      <AddRounded sx={{ mr: 0.75 }} />{label}
+    </Fab>
   )
 }
 
 // ─── places autocomplete ──────────────────────────────────────────────────────
 
 function PlacesInput({ value, onChangeName, onSelect }) {
-  const [query, setQuery] = useState(value || '')
-  const [items, setItems] = useState([])
-  const [open, setOpen] = useState(false)
+  const [options, setOptions] = useState([])
   const [busy, setBusy] = useState(false)
   const timer = useRef(null)
 
-  useEffect(() => { setQuery(value || '') }, [value])
-
-  function handleChange(v) {
-    setQuery(v)
-    onChangeName(v)
+  function search(v) {
     clearTimeout(timer.current)
-    if (v.length < 2) { setItems([]); setOpen(false); return }
+    if (!v || v.length < 2) { setOptions([]); return }
     setBusy(true)
     timer.current = setTimeout(async () => {
       try {
         const res = await fetch(`/api/places?q=${encodeURIComponent(v)}`)
         const data = await res.json()
-        setItems(Array.isArray(data) ? data : [])
-        setOpen(true)
-      } catch { setItems([]) }
+        setOptions(Array.isArray(data) ? data : [])
+      } catch { setOptions([]) }
       finally { setBusy(false) }
     }, 420)
   }
 
   async function pick(place) {
-    setItems([])
-    setOpen(false)
+    if (!place || typeof place === 'string') return
     setBusy(true)
     try {
       let details
@@ -192,15 +275,8 @@ function PlacesInput({ value, onChangeName, onSelect }) {
         if (details.error) throw new Error(details.error)
       } else {
         // Nominatim: já temos tudo
-        details = {
-          name: place.name,
-          city: place.city || '',
-          lat: place.lat,
-          lng: place.lng,
-          link: place.link,
-        }
+        details = { name: place.name, city: place.city || '', lat: place.lat, lng: place.lng, link: place.link }
       }
-      setQuery(details.name)
       onSelect(details)
     } catch (err) {
       console.error('PlacesInput pick error', err)
@@ -210,74 +286,54 @@ function PlacesInput({ value, onChangeName, onSelect }) {
   }
 
   return (
-    <div style={{ position: 'relative' }}>
-      <div style={{ position: 'relative' }}>
-        <input type="text" value={query} required
-          onChange={e => handleChange(e.target.value)}
-          onFocus={() => items.length > 0 && setOpen(true)}
-          onBlur={() => setTimeout(() => setOpen(false), 180)}
-          style={inputStyle} />
-        {busy && (
-          <span style={{ position: 'absolute', right: '0.75rem', top: '50%', transform: 'translateY(-50%)', color: C.muted, fontSize: '11px' }}>
-            buscando...
-          </span>
-        )}
-      </div>
-      {open && items.length > 0 && (
-        <div style={{ position: 'absolute', top: 'calc(100% + 4px)', left: 0, right: 0, background: C.card, border: `1px solid ${C.border}`, borderRadius: '10px', zIndex: 200, maxHeight: '230px', overflowY: 'auto', boxShadow: '0 10px 30px rgba(0,0,0,0.5)' }}>
-          {items.map((place, i) => (
-            <button key={place.id || i} type="button" onMouseDown={() => pick(place)}
-              style={{ display: 'block', width: '100%', background: 'none', border: 'none', borderBottom: i < items.length - 1 ? `1px solid ${C.border}` : 'none', padding: '0.7rem 0.9rem', cursor: 'pointer', textAlign: 'left' }}>
-              <div style={{ color: C.text, fontSize: '14px', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{place.name}</div>
-              <div style={{ color: C.muted, fontSize: '11px', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{place.address}</div>
-            </button>
-          ))}
-        </div>
+    <Autocomplete
+      freeSolo
+      options={options}
+      filterOptions={x => x}
+      inputValue={value || ''}
+      onInputChange={(_, v, reason) => {
+        if (reason === 'reset') return
+        onChangeName(v)
+        search(v)
+      }}
+      onChange={(_, v) => pick(v)}
+      getOptionLabel={o => (typeof o === 'string' ? o : o.name || '')}
+      renderOption={(props, o) => {
+        const { key, ...rest } = props
+        return (
+          <li key={o.id || key} {...rest}>
+            <Stack direction="row" spacing={1.25} alignItems="center" sx={{ minWidth: 0 }}>
+              <LocationOnRounded fontSize="small" color="primary" />
+              <Box sx={{ minWidth: 0 }}>
+                <Typography variant="body2" fontWeight={700} noWrap>{o.name}</Typography>
+                <Typography variant="caption" color="text.secondary" noWrap component="div">{o.address}</Typography>
+              </Box>
+            </Stack>
+          </li>
+        )
+      }}
+      renderInput={(params) => (
+        <TextField
+          {...params}
+          label="Local / Venue"
+          required
+          placeholder="Busque pelo nome do bar ou local"
+          slotProps={{
+            ...params.slotProps,
+            input: {
+              ...params.InputProps,
+              ...params.slotProps?.input,
+              endAdornment: (
+                <>
+                  {busy && <CircularProgress size={18} sx={{ mr: 1 }} />}
+                  {params.InputProps?.endAdornment ?? params.slotProps?.input?.endAdornment}
+                </>
+              ),
+            },
+          }}
+        />
       )}
-    </div>
-  )
-}
-
-function FAB({ onClick }) {
-  return (
-    <button onClick={onClick}
-      style={{ position: 'fixed', bottom: `${NAV_H + 16}px`, right: '1rem', width: '54px', height: '54px', borderRadius: '50%', background: C.accent, border: 'none', color: '#0b0d10', fontSize: '1.4rem', fontWeight: 700, cursor: 'pointer', boxShadow: '0 4px 24px rgba(184,150,7,0.45)', zIndex: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
-      <i className="fa-solid fa-plus" />
-    </button>
-  )
-}
-
-// ─── bottom sheet ─────────────────────────────────────────────────────────────
-
-function Sheet({ open, onClose, title, children, zIndex = 50 }) {
-  return (
-    <>
-      {open && (
-        <div onClick={onClose}
-          style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.65)', zIndex: zIndex - 1 }} />
-      )}
-      <div style={{
-        position: 'fixed', bottom: 0, left: '50%',
-        transform: `translateX(-50%) translateY(${open ? '0' : '110%'})`,
-        width: '100%', maxWidth: '430px', background: C.card,
-        borderRadius: '20px 20px 0 0', zIndex, transition: 'transform 0.3s cubic-bezier(0.32,0.72,0,1)',
-        maxHeight: '92dvh', display: 'flex', flexDirection: 'column',
-      }}>
-        <div style={{ padding: '0.85rem 1.25rem 0.65rem', flexShrink: 0 }}>
-          <div style={{ width: '36px', height: '4px', borderRadius: '2px', background: C.border, margin: '0 auto 0.85rem' }} />
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-            <span style={{ fontWeight: 800, fontSize: '1.05rem', color: C.text }}>{title}</span>
-            <button onClick={onClose}
-              style={{ background: C.surface, border: 'none', color: C.muted, cursor: 'pointer', width: '28px', height: '28px', borderRadius: '50%', fontSize: '16px', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <i className="fa-solid fa-xmark" />
-            </button>
-          </div>
-        </div>
-        <div style={{ overflowY: 'auto', padding: '0 1.25rem 2rem', flex: 1 }}>
-          {children}
-        </div>
-      </div>
-    </>
+    />
   )
 }
 
@@ -287,64 +343,60 @@ function ImagePicker({ open, onClose, onSelect, current }) {
   const [images, setImages] = useState([])
   const [loading, setLoading] = useState(false)
 
-useEffect(() => {
-  if (!open) return
-
-  setLoading(true)
-
-  fetch('/api/images')
-    .then(r => r.json())
-    .then(d => {
-      console.log('API RETORNOU:', d)
-      setImages(Array.isArray(d) ? d : [])
-      setLoading(false)
-    })
-    .catch(err => {
-      console.error(err)
-      setLoading(false)
-    })
-}, [open])
-
-useEffect(() => {
-  console.log('IMAGES STATE:', images)
-}, [images])
+  useEffect(() => {
+    if (!open) return
+    setLoading(true)
+    fetch('/api/images')
+      .then(r => r.json())
+      .then(d => setImages(Array.isArray(d) ? d : []))
+      .catch(err => console.error(err))
+      .finally(() => setLoading(false))
+  }, [open])
 
   return (
-    <Sheet open={open} onClose={onClose} title="Selecionar imagem" zIndex={60}>
-      {loading && <p style={{ color: C.muted, textAlign: 'center', padding: '2rem 0' }}>Carregando imagens...</p>}
-      {!loading && images.length === 0 && (
-        <p style={{ color: C.muted, textAlign: 'center', padding: '2rem 0' }}>
-          Nenhuma imagem cadastrada.<br />
-          <span style={{ fontSize: '12px' }}>Cadastre um bar na aba Bares.</span>
-        </p>
+    <Sheet open={open} onClose={onClose} title="Selecionar imagem">
+      {loading && (
+        <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: 1.25 }}>
+          {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="rounded" sx={{ aspectRatio: '4/3', height: 'auto', borderRadius: 3 }} />)}
+        </Box>
       )}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.65rem', paddingTop: '0.25rem' }}>
+      {!loading && images.length === 0 && (
+        <EmptyState icon={<ImageRounded />} title="Nenhuma imagem cadastrada" subtitle="Cadastre um bar na aba Bares." />
+      )}
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)' }, gap: 1.25, pt: 0.5 }}>
         {images.map(img => {
           const sel = normalizeImageName(current) === img.name
           return (
-            <button key={img.id} onClick={() => { onSelect(img.name); onClose() }}
-              style={{ background: sel ? C.accentDim : C.surface, border: `2px solid ${sel ? C.accent : 'transparent'}`, borderRadius: '12px', padding: 0, cursor: 'pointer', overflow: 'hidden', aspectRatio: '4/3', position: 'relative', display: 'block', width: '100%' }}>
-              <img src={img.src} alt={img.name} loading="lazy"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-              <div style={{ position: 'absolute', bottom: 0, left: 0, right: 0, background: 'linear-gradient(transparent, rgba(0,0,0,0.75))', padding: '0.75rem 0.5rem 0.4rem' }}>
-                <span style={{ color: '#fff', fontSize: '11px', fontWeight: 700, lineHeight: 1 }}>
-                  {img.name.replace(/\.[^.]+$/, '')}
-                </span>
-              </div>
+            <ButtonBase
+              key={img.id || img.name}
+              onClick={() => { onSelect(img.name); onClose() }}
+              sx={{
+                position: 'relative', aspectRatio: '4/3', borderRadius: 3, overflow: 'hidden',
+                outline: 2, outlineColor: sel ? 'primary.main' : 'transparent', outlineOffset: 2,
+                transition: 'transform .2s', '&:hover': { transform: 'scale(1.02)' },
+              }}
+            >
+              <Box component="img" src={img.src} alt={img.name} loading="lazy" sx={{ width: 1, height: 1, objectFit: 'cover' }} />
+              <Box sx={{ position: 'absolute', inset: 'auto 0 0 0', p: 1, pt: 3, background: 'linear-gradient(transparent, rgba(0,0,0,.8))', textAlign: 'left' }}>
+                <Typography variant="caption" fontWeight={700} color="#fff" noWrap component="div">{stripExt(img.name)}</Typography>
+              </Box>
               {sel && (
-                <div style={{ position: 'absolute', top: '6px', right: '6px', background: C.accent, borderRadius: '50%', width: '20px', height: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '11px', fontWeight: 800, color: '#0b0d10' }}><i className="fa-solid fa-check" /></div>
+                <Avatar sx={{ position: 'absolute', top: 6, right: 6, width: 24, height: 24, bgcolor: 'primary.main', color: 'primary.contrastText' }}>
+                  <CheckRounded sx={{ fontSize: 16 }} />
+                </Avatar>
               )}
-            </button>
+            </ButtonBase>
           )
         })}
-      </div>
+      </Box>
     </Sheet>
   )
 }
 
-// ─── show form sheet ──────────────────────────────────────────────────────────
+// ─── show form ────────────────────────────────────────────────────────────────
 
 function ShowForm({ open, onClose, editing, onSaved }) {
+  const { notify } = useFeedback()
   const [form, setForm] = useState(EMPTY_SHOW)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -378,7 +430,7 @@ function ShowForm({ open, onClose, editing, onSaved }) {
   const set = (k) => (v) => setForm(p => ({ ...p, [k]: v }))
 
   async function submit(e) {
-    e.preventDefault()
+    e?.preventDefault()
     setLoading(true)
     setError('')
     try {
@@ -391,6 +443,7 @@ function ShowForm({ open, onClose, editing, onSaved }) {
       })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Erro ao salvar')
+      notify(editing ? 'Show atualizado!' : 'Show criado!')
       onSaved()
       onClose()
     } catch (e) { setError(e.message) }
@@ -399,25 +452,36 @@ function ShowForm({ open, onClose, editing, onSaved }) {
 
   return (
     <>
-      <Sheet open={open && !pickerOpen} onClose={onClose} title={editing ? 'Editar Show' : 'Novo Show'}>
-        <form onSubmit={submit}>
-          <ErrorMsg msg={error} />
-          <Field label={
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-              <span>Local / Venue <span style={{ color: C.danger }}>*</span></span>
-              <label style={{ display: 'flex', alignItems: 'center', gap: '6px', cursor: 'pointer', userSelect: 'none' }}>
-                <span style={{ fontSize: '11px', fontWeight: 600, color: form.particular ? C.accentText : C.muted }}>
-                  <i className="fa-solid fa-lock" style={{ marginRight: '3px' }} />Evento Particular
-                </span>
-                <span onClick={() => setForm(p => ({ ...p, particular: !p.particular }))}
-                  style={{ position: 'relative', display: 'inline-block', width: '34px', height: '18px', borderRadius: '9px', background: form.particular ? C.accent : C.surface, border: `1px solid ${form.particular ? C.accent : C.border}`, transition: 'background 0.2s, border 0.2s', flexShrink: 0, cursor: 'pointer' }}>
-                  <span style={{ position: 'absolute', top: '2px', left: form.particular ? '16px' : '2px', width: '12px', height: '12px', borderRadius: '50%', background: form.particular ? '#0b0d10' : C.muted, transition: 'left 0.2s, background 0.2s' }} />
-                </span>
-              </label>
-            </div>
-          }>
+      <Sheet
+        open={open && !pickerOpen}
+        onClose={onClose}
+        title={editing ? 'Editar show' : 'Novo show'}
+        actions={
+          <>
+            <Button color="inherit" onClick={onClose}>Cancelar</Button>
+            <Button type="submit" form="show-form" variant="contained" fullWidth disabled={loading}
+              startIcon={loading ? <CircularProgress size={18} color="inherit" /> : <CheckRounded />}>
+              {loading ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar show'}
+            </Button>
+          </>
+        }
+      >
+        <Box component="form" id="show-form" onSubmit={submit}>
+          <Stack spacing={2.25} sx={{ pt: 1 }}>
+            {error && <Alert severity="error">{error}</Alert>}
+
+            <FormControlLabel
+              control={<Switch checked={form.particular} onChange={e => set('particular')(e.target.checked)} />}
+              label={
+                <Stack direction="row" spacing={0.75} alignItems="center">
+                  <LockRounded fontSize="small" color={form.particular ? 'primary' : 'disabled'} />
+                  <span>Evento particular <Typography component="span" variant="caption" color="text.secondary">(não aparece no site)</Typography></span>
+                </Stack>
+              }
+            />
+
             {form.particular
-              ? <input value={form.venue} onChange={e => set('venue')(e.target.value)} placeholder="Nome do local ou evento" required style={inputStyle} />
+              ? <TextField label="Local / Venue" required value={form.venue} onChange={e => set('venue')(e.target.value)} placeholder="Nome do local ou evento" />
               : <PlacesInput
                   key={editing?.id ?? 'new'}
                   value={form.venue}
@@ -427,69 +491,76 @@ function ShowForm({ open, onClose, editing, onSaved }) {
                   }
                 />
             }
-          </Field>
-          <TextInput label="Cidade" value={form.city} onChange={set('city')} required />
-          <TextInput label="Data e hora" type="datetime-local" value={form.date} onChange={set('date')} required />
 
-          {/* image selector */}
-          <Field label="Imagem">
-            <button type="button" onClick={() => setPickerOpen(true)}
-              style={{ width: '100%', background: C.surface, border: `1px solid ${C.border}`, borderRadius: '10px', padding: '0', cursor: 'pointer', overflow: 'hidden', display: 'flex', alignItems: 'center', gap: '0.75rem', textAlign: 'left' }}>
-              {form.image ? (
-                <>
-                  <img src={imgSrc(form.image)} alt=""
-                    style={{ width: '64px', height: '48px', objectFit: 'cover', flexShrink: 0 }} />
-                  <span style={{ color: C.accentText, fontSize: '14px', fontWeight: 600, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {form.image.replace(/\.[^.]+$/, '')}
-                  </span>
-                </>
-              ) : (
-                <span style={{ color: C.muted, fontSize: '14px', padding: '0.7rem 0.85rem' }}>Toque para selecionar...</span>
+            <Stack direction={{ xs: 'column', sm: 'row' }} spacing={2}>
+              <TextField label="Cidade" required value={form.city} onChange={e => set('city')(e.target.value)} />
+              <TextField label="Data e hora" type="datetime-local" required value={form.date}
+                onChange={e => set('date')(e.target.value)} slotProps={{ inputLabel: { shrink: true } }} />
+            </Stack>
+
+            {/* imagem */}
+            <Box>
+              <Typography variant="overline" color="text.secondary">Imagem</Typography>
+              <Card sx={{ mt: 0.5 }}>
+                <CardActionArea onClick={() => setPickerOpen(true)} sx={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center', gap: 1.5, p: form.image ? 0 : 1.75 }}>
+                  {form.image ? (
+                    <>
+                      <CardMedia component="img" image={imgSrc(form.image)} alt="" sx={{ width: 88, height: 64, objectFit: 'cover' }} />
+                      <Typography color="primary.light" fontWeight={700} noWrap sx={{ flex: 1 }}>{stripExt(form.image)}</Typography>
+                    </>
+                  ) : (
+                    <>
+                      <ImageRounded color="disabled" />
+                      <Typography color="text.secondary" sx={{ flex: 1 }}>Toque para selecionar...</Typography>
+                    </>
+                  )}
+                  <ChevronRightRounded color="disabled" sx={{ mr: 1.5 }} />
+                </CardActionArea>
+              </Card>
+              {form.image && (
+                <Button size="small" color="inherit" sx={{ mt: 0.5, color: 'text.secondary' }} onClick={() => set('image')('')}>
+                  Remover imagem
+                </Button>
               )}
-              <span style={{ color: C.muted, paddingRight: '0.85rem', fontSize: '14px' }}><i className="fa-solid fa-chevron-right" /></span>
-            </button>
-            {form.image && (
-              <button type="button" onClick={() => set('image')('')}
-                style={{ background: 'none', border: 'none', color: C.muted, cursor: 'pointer', fontSize: '12px', marginTop: '0.3rem', padding: 0 }}>
-                Remover imagem
-              </button>
-            )}
-          </Field>
+            </Box>
 
-          <Field label="Tipo de show">
-            <div style={{ display: 'flex', gap: '0.5rem' }}>
-              {[{ id: 'eletrico', label: 'Elétrico', icon: 'fa-solid fa-bolt' }, { id: 'acustico', label: 'Acústico', icon: 'fa-solid fa-music' }].map(t => (
-                <button key={t.id} type="button" onClick={() => set('tipo')(form.tipo === t.id ? '' : t.id)}
-                  style={{ flex: 1, background: form.tipo === t.id ? C.accentDim : C.surface, border: `1px solid ${form.tipo === t.id ? C.accent : C.border}`, borderRadius: '10px', padding: '0.65rem', color: form.tipo === t.id ? C.accentText : C.muted, fontWeight: 700, fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '0.4rem' }}>
-                  <i className={t.icon} /> {t.label}
-                </button>
-              ))}
-            </div>
-          </Field>
+            {/* tipo */}
+            <Box>
+              <Typography variant="overline" color="text.secondary">Tipo de show</Typography>
+              <ToggleButtonGroup
+                exclusive fullWidth color="primary" value={form.tipo || null}
+                onChange={(_, v) => set('tipo')(v || '')}
+                sx={{ mt: 0.5 }}
+              >
+                <ToggleButton value="eletrico"><BoltRounded sx={{ mr: 0.75 }} />Elétrico</ToggleButton>
+                <ToggleButton value="acustico"><MusicNoteRounded sx={{ mr: 0.75 }} />Acústico</ToggleButton>
+              </ToggleButtonGroup>
+            </Box>
 
-          <Field label="Valor (R$)">
-            <div style={{ position: 'relative' }}>
-              <span style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)', color: C.muted, fontSize: '14px', pointerEvents: 'none' }}>R$</span>
-              <input type="number" value={form.valor} onChange={e => set('valor')(e.target.value)} min="0" step="any" placeholder="0"
-                style={{ ...inputStyle, paddingLeft: '2.5rem' }} />
-            </div>
-          </Field>
+            <TextField
+              label="Valor" type="number" value={form.valor} onChange={e => set('valor')(e.target.value)} placeholder="0"
+              slotProps={{ input: { startAdornment: <InputAdornment position="start">R$</InputAdornment> }, htmlInput: { min: 0, step: 'any' } }}
+            />
 
-          <Textarea label="Descrição" value={form.description} onChange={set('description')} onGenerate={generateDescription} generating={generating} />
-          <TextInput label="Link do mapa (Google Maps)" value={form.link} onChange={set('link')} />
-          <TextInput label="Link do post (Instagram)" value={form.postUrl} onChange={set('postUrl')} />
+            <Box sx={{ position: 'relative' }}>
+              <TextField label="Descrição" multiline minRows={5} value={form.description} onChange={e => set('description')(e.target.value)}
+                slotProps={{ htmlInput: { style: { paddingBottom: 36 } } }} />
+              <Button
+                size="small" variant="outlined" onClick={generateDescription} disabled={generating}
+                startIcon={generating ? <CircularProgress size={14} color="inherit" /> : <AutoAwesomeRounded />}
+                sx={{ position: 'absolute', right: 10, bottom: 10, bgcolor: 'background.paper' }}
+              >
+                {generating ? 'Gerando...' : 'Gerar com IA'}
+              </Button>
+            </Box>
 
-          <div style={{ display: 'flex', gap: '0.65rem', marginTop: '0.5rem' }}>
-            <GhostBtn onClick={onClose}>Cancelar</GhostBtn>
-            <PrimaryBtn type="submit" disabled={loading} style={{ flex: 1 }}>
-              {loading ? 'Salvando...' : editing ? 'Salvar alterações' : 'Criar show'}
-            </PrimaryBtn>
-          </div>
-        </form>
+            <TextField label="Link do mapa (Google Maps)" value={form.link} onChange={e => set('link')(e.target.value)} />
+            <TextField label="Link do post (Instagram)" value={form.postUrl} onChange={e => set('postUrl')(e.target.value)} />
+          </Stack>
+        </Box>
       </Sheet>
 
-      <ImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)}
-        onSelect={set('image')} current={form.image} />
+      <ImagePicker open={pickerOpen} onClose={() => setPickerOpen(false)} onSelect={set('image')} current={form.image} />
     </>
   )
 }
@@ -501,16 +572,16 @@ function relativeTimeLabel(showDate, now) {
   const nd = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const days = Math.round((sd - nd) / 86400000)
 
-  if (days === 0)  return { label: 'Hoje!',             color: C.success }
-  if (days === 1)  return { label: 'Amanhã',            color: C.accentText }
-  if (days === 2)  return { label: 'Daqui 2 dias',      color: C.accentText }
-  if (days > 2 && days < 7)  return { label: `Daqui ${days} dias`,  color: C.accentText }
-  if (days === 7)  return { label: 'Daqui uma semana',  color: C.muted }
-  if (days < 14)   return { label: `Daqui ${days} dias`, color: C.muted }
-  if (days === 14) return { label: 'Daqui 2 semanas',   color: C.muted }
-  if (days < 60)   return { label: `Daqui ${Math.round(days / 7)} semanas`, color: C.muted }
+  if (days === 0) return { label: 'Hoje!', color: 'success' }
+  if (days === 1) return { label: 'Amanhã', color: 'primary' }
+  if (days === 2) return { label: 'Daqui 2 dias', color: 'primary' }
+  if (days > 2 && days < 7) return { label: `Daqui ${days} dias`, color: 'primary' }
+  if (days === 7) return { label: 'Daqui uma semana', color: 'default' }
+  if (days < 14) return { label: `Daqui ${days} dias`, color: 'default' }
+  if (days === 14) return { label: 'Daqui 2 semanas', color: 'default' }
+  if (days < 60) return { label: `Daqui ${Math.round(days / 7)} semanas`, color: 'default' }
   const m = Math.round(days / 30)
-  return { label: `Daqui ${m} ${m === 1 ? 'mês' : 'meses'}`, color: C.muted }
+  return { label: `Daqui ${m} ${m === 1 ? 'mês' : 'meses'}`, color: 'default' }
 }
 
 function pastTimeLabel(showDate, now) {
@@ -518,16 +589,94 @@ function pastTimeLabel(showDate, now) {
   const nd = new Date(now.getFullYear(), now.getMonth(), now.getDate())
   const days = Math.round((nd - sd) / 86400000)
 
-  if (days === 0)  return 'Hoje'
-  if (days === 1)  return 'Ontem'
-  if (days < 7)   return `${days} dias atrás`
-  if (days < 14)  return 'Uma semana atrás'
-  if (days < 60)  return `${Math.round(days / 7)} semanas atrás`
+  if (days === 0) return 'Hoje'
+  if (days === 1) return 'Ontem'
+  if (days < 7) return `${days} dias atrás`
+  if (days < 14) return 'Uma semana atrás'
+  if (days < 60) return `${Math.round(days / 7)} semanas atrás`
   const m = Math.round(days / 30)
   return `${m} ${m === 1 ? 'mês' : 'meses'} atrás`
 }
 
+function ShowCard({ show, isNext, now, index, onOpenMenu }) {
+  const d = new Date(show.date)
+  const past = d < now
+  const dim = past || show.cancelado
+  const { day, time } = fmtDate(show.date)
+  const rel = past ? { label: pastTimeLabel(d, now), color: 'default' } : relativeTimeLabel(d, now)
+
+  return (
+    <Grow in timeout={300 + Math.min(index, 8) * 60}>
+      <Card
+        sx={{
+          position: 'relative',
+          borderColor: isNext && !show.cancelado ? 'primary.main' : show.cancelado ? t => alpha(t.palette.error.main, 0.35) : 'divider',
+          bgcolor: isNext && !show.cancelado ? t => alpha(t.palette.primary.main, 0.06) : 'background.paper',
+          transition: 'transform .2s, border-color .2s',
+          '&:hover': { transform: 'translateY(-2px)' },
+        }}
+      >
+        <CardActionArea onClick={e => onOpenMenu(e.currentTarget, show)} sx={{ p: 1.75 }}>
+          <Stack direction="row" spacing={1.75} alignItems="center">
+            {show.image ? (
+              <Avatar variant="rounded" src={imgSrc(show.image)} sx={{ width: 64, height: 64, borderRadius: '14px', filter: dim ? 'grayscale(.6) brightness(.7)' : 'none' }} />
+            ) : (
+              <Avatar variant="rounded" sx={{
+                width: 64, height: 64, borderRadius: '14px', flexDirection: 'column',
+                bgcolor: t => dim ? t.palette.action.hover : alpha(t.palette.primary.main, 0.14),
+                color: dim ? 'text.secondary' : 'primary.light',
+              }}>
+                <Typography variant="caption" fontWeight={700} sx={{ textTransform: 'uppercase', lineHeight: 1 }}>
+                  {d.toLocaleDateString('pt-BR', { month: 'short' }).replace('.', '')}
+                </Typography>
+                <Typography variant="h6" lineHeight={1.1}>{String(d.getDate()).padStart(2, '0')}</Typography>
+              </Avatar>
+            )}
+
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.5 }} useFlexGap flexWrap="wrap">
+                {show.cancelado
+                  ? <Chip size="small" color="error" variant="outlined" icon={<BlockRounded />} label="Cancelado" />
+                  : isNext
+                    ? <Chip size="small" color="primary" icon={<StarRounded />} label="Próximo show" />
+                    : <Chip size="small" color={rel.color} variant="outlined" label={rel.label} />}
+              </Stack>
+              <Typography fontWeight={800} noWrap sx={{ textDecoration: show.cancelado ? 'line-through' : 'none', color: dim ? 'text.secondary' : 'text.primary' }}>
+                {show.venue}
+              </Typography>
+              <Stack direction="row" spacing={1.5} sx={{ color: 'text.secondary', mt: 0.25 }} useFlexGap flexWrap="wrap">
+                <Stack direction="row" spacing={0.5} alignItems="center" sx={{ minWidth: 0 }}>
+                  <LocationOnRounded sx={{ fontSize: 15 }} />
+                  <Typography variant="caption" noWrap>{show.city}</Typography>
+                </Stack>
+                <Stack direction="row" spacing={0.5} alignItems="center">
+                  <EventRounded sx={{ fontSize: 15 }} />
+                  <Typography variant="caption">{day.charAt(0).toUpperCase() + day.slice(1)} · {time}</Typography>
+                </Stack>
+              </Stack>
+              {(show.tipo || show.valor > 0 || show.particular) && (
+                <Stack direction="row" spacing={0.75} alignItems="center" sx={{ mt: 1 }} useFlexGap flexWrap="wrap">
+                  {show.particular && <Chip size="small" icon={<LockRounded />} label="Particular" />}
+                  {show.tipo && (
+                    <Chip size="small" variant="outlined" color="primary"
+                      icon={show.tipo === 'eletrico' ? <BoltRounded /> : <MusicNoteRounded />}
+                      label={show.tipo === 'eletrico' ? 'Elétrico' : 'Acústico'} />
+                  )}
+                  {show.valor > 0 && (
+                    <Typography variant="body2" fontWeight={800} color="success.main">{fmtBRL0(show.valor)}</Typography>
+                  )}
+                </Stack>
+              )}
+            </Box>
+          </Stack>
+        </CardActionArea>
+      </Card>
+    </Grow>
+  )
+}
+
 function ShowsTab() {
+  const { confirm, notify } = useFeedback()
   const [shows, setShows] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -535,7 +684,7 @@ function ShowsTab() {
   const [editing, setEditing] = useState(null)
   const [filter, setFilter] = useState('upcoming')
   const [paymentShow, setPaymentShow] = useState(null)
-  const [swipeOpen, setSwipeOpen] = useState(null)
+  const [menu, setMenu] = useState(null) // { anchor, show }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -552,17 +701,22 @@ function ShowsTab() {
   useEffect(() => { load() }, [load])
 
   async function handleDelete(id) {
-    if (!confirm('Deletar este show? Esta ação não pode ser desfeita.')) return
+    const ok = await confirm({ title: 'Deletar este show?', message: 'Esta ação não pode ser desfeita.', confirmLabel: 'Deletar', danger: true })
+    if (!ok) return
     try {
       const res = await fetch(`/api/shows?id=${encodeURIComponent(id)}`, { method: 'DELETE' })
       if (!res.ok) throw new Error('Erro ao deletar')
       setShows(p => p.filter(s => s.id !== id))
+      notify('Show deletado.')
     } catch (e) { setError(e.message) }
   }
 
   async function handleCancel(show) {
     const undo = show.cancelado
-    if (!confirm(undo ? 'Reativar este show?' : 'Cancelar este show?')) return
+    const ok = await confirm(undo
+      ? { title: 'Reativar este show?', confirmLabel: 'Reativar' }
+      : { title: 'Cancelar este show?', message: 'Ele continuará na lista como cancelado.', confirmLabel: 'Cancelar show', danger: true })
+    if (!ok) return
     try {
       const res = await fetch('/api/shows', {
         method: 'PATCH',
@@ -572,202 +726,126 @@ function ShowsTab() {
       if (!res.ok) throw new Error('Erro ao atualizar')
       const updated = await res.json()
       setShows(p => p.map(s => s.id === show.id ? updated : s))
+      notify(undo ? 'Show reativado.' : 'Show cancelado.')
     } catch (e) { setError(e.message) }
   }
 
   const now = new Date()
-
-  const upcoming = shows
-    .filter(s => !s.cancelado && new Date(s.date) >= now)
-    .sort((a, b) => new Date(a.date) - new Date(b.date))
-
-  const past = shows
-    .filter(s => !s.cancelado && new Date(s.date) < now)
-    .sort((a, b) => new Date(b.date) - new Date(a.date))
-
-  const cancelados = shows
-    .filter(s => s.cancelado)
-    .sort((a, b) => new Date(b.date) - new Date(a.date))
+  const upcoming = shows.filter(s => !s.cancelado && new Date(s.date) >= now).sort((a, b) => new Date(a.date) - new Date(b.date))
+  const past = shows.filter(s => !s.cancelado && new Date(s.date) < now).sort((a, b) => new Date(b.date) - new Date(a.date))
+  const cancelados = shows.filter(s => s.cancelado).sort((a, b) => new Date(b.date) - new Date(a.date))
 
   const filtered =
-    filter === 'upcoming'  ? upcoming  :
-    filter === 'past'      ? past      :
-    filter === 'cancelados'? cancelados:
+    filter === 'upcoming' ? upcoming :
+    filter === 'past' ? past :
+    filter === 'cancelados' ? cancelados :
     [...upcoming, ...past]
 
   const FILTERS = [
-    { id: 'all',       label: 'Todos' },
-    { id: 'upcoming',  label: `Próximos (${upcoming.length})` },
-    { id: 'past',      label: `Passados (${past.length})` },
-    { id: 'cancelados',label: `Cancelados (${cancelados.length})` },
+    { id: 'upcoming', label: 'Próximos', count: upcoming.length },
+    { id: 'past', label: 'Passados', count: past.length },
+    { id: 'cancelados', label: 'Cancelados', count: cancelados.length },
+    { id: 'all', label: 'Todos' },
   ]
 
-  return (
-    <div style={{ paddingBottom: `${NAV_H + 24}px` }}>
-      <ErrorMsg msg={error} />
+  const ms = menu?.show
+  function act(fn) { setMenu(null); fn() }
 
-      {/* filtros */}
+  return (
+    <Box sx={{ pb: 12 }}>
+      {error && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
+
       {!loading && shows.length > 0 && (
-        <div style={{ display: 'flex', gap: '0.5rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
+        <Stack direction="row" spacing={1} sx={{ mb: 2, overflowX: 'auto', pb: 0.5 }}>
           {FILTERS.map(f => (
-            <button key={f.id} onClick={() => setFilter(f.id)}
-              style={{ background: filter === f.id ? C.accent : C.surface, color: filter === f.id ? '#0b0d10' : C.muted, border: 'none', borderRadius: '20px', padding: '0.35rem 0.85rem', fontSize: '12px', fontWeight: 700, cursor: 'pointer', transition: 'background 0.15s' }}>
-              {f.label}
-            </button>
+            <Chip
+              key={f.id}
+              clickable
+              color={filter === f.id ? 'primary' : 'default'}
+              variant={filter === f.id ? 'filled' : 'outlined'}
+              onClick={() => setFilter(f.id)}
+              label={f.count !== undefined ? `${f.label} · ${f.count}` : f.label}
+            />
           ))}
-        </div>
+        </Stack>
       )}
 
-      {loading && <p style={{ textAlign: 'center', color: C.muted, padding: '3rem 0' }}>Carregando...</p>}
+      {loading && <ListSkeleton />}
 
       {!loading && shows.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '4rem 1rem', color: C.muted }}>
-          <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem', color: C.muted }}><i className="fa-solid fa-guitar" /></div>
-          <p style={{ margin: 0 }}>Nenhum show cadastrado.</p>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '13px' }}>Toque no + para adicionar.</p>
-        </div>
+        <EmptyState icon={<LibraryMusicRounded fontSize="large" />} title="Nenhum show cadastrado" subtitle="Toque em “Novo show” para adicionar." />
       )}
 
       {!loading && filtered.length === 0 && shows.length > 0 && (
-        <p style={{ textAlign: 'center', color: C.muted, padding: '2rem 0', fontSize: '13px' }}>
-          Nenhum show nessa categoria.
-        </p>
+        <Typography align="center" color="text.secondary" sx={{ py: 4 }} variant="body2">Nenhum show nessa categoria.</Typography>
       )}
 
-      {/* lista full-bleed: escapa o padding do <main> com margem negativa */}
-      <div style={{ margin: '0 -1rem' }}>
+      {!loading && filtered.length > 0 && (
+        <Typography variant="caption" color="text.secondary" sx={{ display: 'block', mb: 1 }}>
+          Toque em um show para ver as ações.
+        </Typography>
+      )}
+
+      <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', lg: '1fr 1fr' }, gap: 1.25 }}>
         {filtered.map((show, idx) => {
-          const d = new Date(show.date)
-          const past = d < now
-          const isNext = !past && idx === 0 && filter !== 'past'
-          const { day, time } = fmtDate(show.date)
-          const rel = past
-            ? { label: pastTimeLabel(d, now), color: C.muted }
-            : relativeTimeLabel(d, now)
-
-          const actions = [
-            { key: 'edit', icon: 'fa-solid fa-pen', label: 'Editar', color: C.accentText, onClick: () => { setEditing(show); setFormOpen(true) } },
-            ...(show.valor > 0 ? [{ key: 'pay', icon: 'fa-brands fa-pix', label: 'Pagar', color: C.success, onClick: () => setPaymentShow(show) }] : []),
-            { key: 'cancel', icon: show.cancelado ? 'fa-solid fa-rotate-left' : 'fa-solid fa-ban', label: show.cancelado ? 'Reativar' : 'Cancelar', color: show.cancelado ? C.success : C.muted, onClick: () => handleCancel(show) },
-            { key: 'delete', icon: 'fa-solid fa-trash', label: 'Deletar', color: C.danger, onClick: () => handleDelete(show.id) },
-          ]
-          const ACTION_W = 64
-          const panelWidth = actions.length * ACTION_W
-          const isOpen = swipeOpen === show.id
-
-          return (
-            <div key={show.id} style={{ position: 'relative', overflow: 'hidden', borderBottom: `1px solid ${C.border}` }}>
-              {/* ── painel de ações (revelado ao deslizar) ── */}
-              <div style={{ position: 'absolute', top: 0, right: 0, bottom: 0, display: 'flex' }}>
-                {actions.map(a => (
-                  <button key={a.key} onClick={() => { a.onClick(); setSwipeOpen(null) }}
-                    style={{ width: `${ACTION_W}px`, background: C.surface, border: 'none', borderLeft: `1px solid ${C.border}`, color: a.color, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '4px', cursor: 'pointer', fontSize: '10px', fontWeight: 700 }}>
-                    <i className={a.icon} style={{ fontSize: '15px' }} />
-                    {a.label}
-                  </button>
-                ))}
-              </div>
-
-              {/* ── conteúdo do card (deslizável) ── */}
-              <div onClick={() => setSwipeOpen(isOpen ? null : show.id)}
-                style={{
-                  position: 'relative', background: C.card,
-                  borderLeft: isNext && !show.cancelado ? `3px solid ${C.accent}` : show.cancelado ? `3px solid ${C.dangerBorder}` : '3px solid transparent',
-                  cursor: 'pointer',
-                  transform: isOpen ? `translateX(-${panelWidth}px)` : 'translateX(0)',
-                  transition: 'transform 0.28s cubic-bezier(0.32,0.72,0,1)',
-                }}>
-
-                {/* cabeçalho: status + data */}
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0.55rem 0.9rem 0.4rem', gap: '0.5rem' }}>
-                  {show.cancelado
-                    ? <span style={{ fontSize: '11px', fontWeight: 800, color: C.danger, display: 'flex', alignItems: 'center', gap: '5px' }}>
-                        <i className="fa-solid fa-ban" /> Cancelado
-                      </span>
-                    : isNext
-                      ? <span style={{ fontSize: '11px', fontWeight: 800, color: C.accent, textTransform: 'uppercase', letterSpacing: '0.06em', display: 'flex', alignItems: 'center', gap: '5px' }}>
-                          <i className="fa-solid fa-star" /> Próximo show
-                        </span>
-                      : <span style={{ fontSize: '12px', fontWeight: 700, color: rel.color }}>{rel.label}</span>
-                  }
-                  <span style={{ fontSize: '12px', color: C.muted, flexShrink: 0, display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <i className="fa-regular fa-calendar" style={{ marginRight: '2px' }} />
-                    {day} · {time}
-                    <i className="fa-solid fa-chevron-left" style={{ fontSize: '9px', color: C.muted, opacity: 0.6 }} />
-                  </span>
-                </div>
-
-                {/* corpo: imagem + info */}
-                <div style={{ display: 'flex', gap: '0.75rem', padding: '0.4rem 0.9rem 0.75rem' }}>
-                  {show.image ? (
-                    <div style={{ width: '52px', height: '52px', borderRadius: '9px', overflow: 'hidden', flexShrink: 0 }}>
-                      <img src={imgSrc(show.image)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', filter: (past || show.cancelado) ? 'grayscale(0.5) brightness(0.7)' : 'none' }} />
-                    </div>
-                  ) : (
-                    <div style={{ background: (past || show.cancelado) ? C.surface : C.accentDim, borderRadius: '9px', width: '52px', height: '52px', flexShrink: 0, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
-                      <div style={{ color: (past || show.cancelado) ? C.muted : C.accentText, fontSize: '9px', fontWeight: 700, textTransform: 'uppercase' }}>
-                        {d.toLocaleDateString('pt-BR', { month: 'short' })}
-                      </div>
-                      <div style={{ color: (past || show.cancelado) ? C.soft : C.accent, fontSize: '18px', fontWeight: 900, lineHeight: 1.1 }}>
-                        {String(d.getDate()).padStart(2, '0')}
-                      </div>
-                    </div>
-                  )}
-
-                  <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '2px', justifyContent: 'center' }}>
-                    <div style={{ fontWeight: 800, color: show.cancelado ? C.muted : past ? C.soft : C.text, fontSize: '15px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', textDecoration: show.cancelado ? 'line-through' : 'none' }}>
-                      {show.venue}
-                    </div>
-                    <div style={{ color: C.muted, fontSize: '12px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                      <i className="fa-solid fa-location-dot" style={{ marginRight: '4px', fontSize: '10px' }} />
-                      {show.city}
-                    </div>
-
-                    {(show.tipo || show.valor > 0 || show.particular) && (
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', marginTop: '2px', flexWrap: 'wrap' }}>
-                        {show.particular && (
-                          <span style={{ fontSize: '10px', fontWeight: 700, color: C.muted, background: C.surface, border: `1px solid ${C.border}`, borderRadius: '5px', padding: '1px 6px', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            <i className="fa-solid fa-lock" style={{ fontSize: '9px' }} />Particular
-                          </span>
-                        )}
-                        {show.tipo && (
-                          <span style={{ fontSize: '10px', fontWeight: 700, color: C.accentText, background: C.accentDim, border: `1px solid rgba(184,150,7,0.25)`, borderRadius: '5px', padding: '1px 6px', display: 'flex', alignItems: 'center', gap: '3px' }}>
-                            <i className={show.tipo === 'eletrico' ? 'fa-solid fa-bolt' : 'fa-solid fa-music'} style={{ fontSize: '9px' }} />
-                            {show.tipo === 'eletrico' ? 'Elétrico' : 'Acústico'}
-                          </span>
-                        )}
-                        {show.valor > 0 && (
-                          <span style={{ fontSize: '11px', fontWeight: 800, color: C.success }}>
-                            {show.valor.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })}
-                          </span>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            </div>
-          )
+          const isNext = new Date(show.date) >= now && idx === 0 && filter !== 'past' && !show.cancelado
+          return <ShowCard key={show.id} show={show} isNext={isNext} now={now} index={idx} onOpenMenu={(anchor, s) => setMenu({ anchor, show: s })} />
         })}
-      </div>
+      </Box>
 
-      <FAB onClick={() => { setEditing(null); setFormOpen(true) }} />
+      <Menu
+        anchorEl={menu?.anchor}
+        open={!!menu}
+        onClose={() => setMenu(null)}
+        anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+        transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+        slotProps={{ paper: { sx: { minWidth: 210 } } }}
+      >
+        {ms && [
+          <MenuItem key="edit" onClick={() => act(() => { setEditing(ms); setFormOpen(true) })}>
+            <ListItemIcon><EditRounded fontSize="small" color="primary" /></ListItemIcon>Editar
+          </MenuItem>,
+          ms.valor > 0 && (
+            <MenuItem key="pay" onClick={() => act(() => setPaymentShow(ms))}>
+              <ListItemIcon><PaymentsRounded fontSize="small" color="success" /></ListItemIcon>Pagamento (PIX)
+            </MenuItem>
+          ),
+          <MenuItem key="cancel" onClick={() => act(() => handleCancel(ms))}>
+            <ListItemIcon>{ms.cancelado ? <RestartAltRounded fontSize="small" color="success" /> : <BlockRounded fontSize="small" />}</ListItemIcon>
+            {ms.cancelado ? 'Reativar' : 'Cancelar show'}
+          </MenuItem>,
+          <Divider key="div" />,
+          <MenuItem key="delete" onClick={() => act(() => handleDelete(ms.id))} sx={{ color: 'error.main' }}>
+            <ListItemIcon><DeleteOutlineRounded fontSize="small" color="error" /></ListItemIcon>Deletar
+          </MenuItem>,
+        ]}
+      </Menu>
 
-      <ShowForm open={formOpen} onClose={() => setFormOpen(false)}
-        editing={editing} onSaved={load} />
+      <AddFab label="Novo show" onClick={() => { setEditing(null); setFormOpen(true) }} />
 
+      <ShowForm open={formOpen} onClose={() => setFormOpen(false)} editing={editing} onSaved={load} />
       <PaymentSheet open={!!paymentShow} onClose={() => setPaymentShow(null)} show={paymentShow} />
-    </div>
+    </Box>
   )
 }
 
 // ─── bares tab ────────────────────────────────────────────────────────────────
 
+function FilePickerButton({ file, onChange, required, label }) {
+  return (
+    <Button component="label" variant="outlined" fullWidth startIcon={<UploadRounded />} sx={{ py: 1.5, borderStyle: 'dashed', justifyContent: 'flex-start' }}>
+      <Typography noWrap sx={{ flex: 1, textAlign: 'left' }}>{file ? file.name : label}</Typography>
+      <input hidden type="file" accept="image/*" required={required}
+        onChange={e => onChange(e.target.files[0] || null)} />
+    </Button>
+  )
+}
+
 function BaresTab() {
+  const { confirm, notify } = useFeedback()
   const [images, setImages] = useState([])
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-  const [success, setSuccess] = useState('')
 
   // create
   const [createOpen, setCreateOpen] = useState(false)
@@ -775,15 +853,13 @@ function BaresTab() {
   const [file, setFile] = useState(null)
   const [preview, setPreview] = useState(null)
   const [saving, setSaving] = useState(false)
-  const fileRef = useRef()
 
   // edit
   const [editOpen, setEditOpen] = useState(false)
-  const [editing, setEditing] = useState(null) // img object
+  const [editing, setEditing] = useState(null)
   const [editName, setEditName] = useState('')
   const [editFile, setEditFile] = useState(null)
   const [editPreview, setEditPreview] = useState(null)
-  const editFileRef = useRef()
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -804,7 +880,7 @@ function BaresTab() {
 
   function openEdit(img) {
     setEditing(img)
-    setEditName(img.name.replace(/\.[^.]+$/, ''))
+    setEditName(stripExt(img.name))
     setEditFile(null)
     setEditPreview(null)
     setError('')
@@ -814,7 +890,7 @@ function BaresTab() {
   async function handleUpload(e) {
     e.preventDefault()
     if (!barName.trim() || !file) return
-    setSaving(true); setError(''); setSuccess('')
+    setSaving(true); setError('')
     try {
       const fd = new FormData()
       fd.append('name', barName.trim())
@@ -822,9 +898,8 @@ function BaresTab() {
       const res = await fetch('/api/images', { method: 'POST', body: fd })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Erro ao enviar')
-      setSuccess(`"${data.name.replace(/\.[^.]+$/, '')}" cadastrado!`)
+      notify(`"${stripExt(data.name)}" cadastrado!`)
       setBarName(''); setFile(null); setPreview(null)
-      if (fileRef.current) fileRef.current.value = ''
       setCreateOpen(false)
       await load()
     } catch (e) { setError(e.message) }
@@ -834,7 +909,7 @@ function BaresTab() {
   async function handleEdit(e) {
     e.preventDefault()
     if (!editName.trim()) return
-    setSaving(true); setError(''); setSuccess('')
+    setSaving(true); setError('')
     try {
       const fd = new FormData()
       fd.append('oldName', editing.name)
@@ -843,7 +918,7 @@ function BaresTab() {
       const res = await fetch('/api/images', { method: 'PUT', body: fd })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Erro ao editar')
-      setSuccess(`"${data.name.replace(/\.[^.]+$/, '')}" atualizado!`)
+      notify(`"${stripExt(data.name)}" atualizado!`)
       setEditOpen(false)
       await load()
     } catch (e) { setError(e.message) }
@@ -851,8 +926,9 @@ function BaresTab() {
   }
 
   async function handleDelete(img) {
-    if (!confirm(`Deletar "${img.name.replace(/\.[^.]+$/, '')}"?`)) return
-    setError(''); setSuccess('')
+    const ok = await confirm({ title: `Deletar "${stripExt(img.name)}"?`, message: 'A imagem será removida permanentemente.', confirmLabel: 'Deletar', danger: true })
+    if (!ok) return
+    setError('')
     try {
       const params = img.local !== false
         ? `name=${encodeURIComponent(img.name)}`
@@ -861,106 +937,104 @@ function BaresTab() {
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Erro ao deletar')
       setImages(p => p.filter(i => i.name !== img.name))
-      setSuccess(`"${img.name.replace(/\.[^.]+$/, '')}" removido.`)
+      notify(`"${stripExt(img.name)}" removido.`)
     } catch (e) { setError(e.message) }
   }
 
+  const grid = { display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(3, 1fr)', lg: 'repeat(4, 1fr)' }, gap: 1.5 }
+
   return (
-    <div style={{ paddingBottom: `${NAV_H + 24}px` }}>
-      <SuccessMsg msg={success} />
-      <ErrorMsg msg={error} />
+    <Box sx={{ pb: 12 }}>
+      {error && !createOpen && !editOpen && <Alert severity="error" sx={{ mb: 2 }} onClose={() => setError('')}>{error}</Alert>}
 
-      {loading && <p style={{ textAlign: 'center', color: C.muted, padding: '3rem 0' }}>Carregando...</p>}
-
-      {!loading && images.length === 0 && (
-        <div style={{ textAlign: 'center', padding: '4rem 1rem', color: C.muted }}>
-          <div style={{ fontSize: '2.5rem', marginBottom: '0.75rem', color: C.muted }}><i className="fa-solid fa-house" /></div>
-          <p style={{ margin: 0 }}>Nenhum bar cadastrado ainda.</p>
-          <p style={{ margin: '0.25rem 0 0', fontSize: '13px' }}>Toque no + para adicionar.</p>
-        </div>
+      {loading && (
+        <Box sx={grid}>
+          {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="rounded" height={200} sx={{ borderRadius: 4 }} />)}
+        </Box>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '0.75rem' }}>
-        {images.map(img => (
-          <div key={img.name} style={{ background: C.card, borderRadius: '14px', overflow: 'hidden', border: `1px solid ${C.border}` }}>
-            <div style={{ aspectRatio: '4/3', overflow: 'hidden' }}>
-              <img src={img.src} alt={img.name} loading="lazy"
-                style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
-            </div>
-            <div style={{ padding: '0.5rem 0.75rem 0' }}>
-              <div style={{ color: C.soft, fontSize: '13px', fontWeight: 700, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {img.name.replace(/\.[^.]+$/, '')}
-              </div>
-            </div>
-            <div style={{ display: 'flex', borderTop: `1px solid ${C.border}`, marginTop: '0.5rem' }}>
-              <button onClick={() => openEdit(img)}
-                style={{ flex: 1, background: 'none', border: 'none', color: C.accentText, padding: '0.65rem', fontWeight: 700, fontSize: '12px', cursor: 'pointer', borderRight: `1px solid ${C.border}` }}>
-                <i className="fa-solid fa-pen" /> Editar
-              </button>
-              <button onClick={() => handleDelete(img)}
-                style={{ flex: 1, background: 'none', border: 'none', color: C.danger, padding: '0.65rem', fontWeight: 700, fontSize: '12px', cursor: 'pointer' }}>
-                <i className="fa-solid fa-trash" /> Deletar
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+      {!loading && images.length === 0 && (
+        <EmptyState icon={<StorefrontRounded fontSize="large" />} title="Nenhum bar cadastrado ainda" subtitle="Toque em “Novo bar” para adicionar." />
+      )}
 
-      <FAB onClick={openCreate} />
+      {!loading && (
+        <Box sx={grid}>
+          {images.map((img, i) => (
+            <Grow in key={img.name} timeout={300 + Math.min(i, 8) * 60}>
+              <Card sx={{ display: 'flex', flexDirection: 'column', transition: 'transform .2s', '&:hover': { transform: 'translateY(-3px)' } }}>
+                <CardMedia component="img" image={img.src} alt={img.name} loading="lazy" sx={{ aspectRatio: '4/3', objectFit: 'cover' }} />
+                <CardContent sx={{ py: 1.25, px: 1.5, flex: 1 }}>
+                  <Typography variant="body2" fontWeight={700} noWrap>{stripExt(img.name)}</Typography>
+                </CardContent>
+                <Divider />
+                <CardActions sx={{ justifyContent: 'space-between', px: 1 }}>
+                  <Button size="small" startIcon={<EditRounded />} onClick={() => openEdit(img)}>Editar</Button>
+                  <Tooltip title="Deletar">
+                    <IconButton size="small" color="error" onClick={() => handleDelete(img)}><DeleteOutlineRounded fontSize="small" /></IconButton>
+                  </Tooltip>
+                </CardActions>
+              </Card>
+            </Grow>
+          ))}
+        </Box>
+      )}
 
-      {/* ── sheet: criar ── */}
-      <Sheet open={createOpen} onClose={() => setCreateOpen(false)} title="Cadastrar Bar">
-        <form onSubmit={handleUpload}>
-          <ErrorMsg msg={error} />
-          <TextInput label="Nome do bar" value={barName} onChange={setBarName} required placeholder="Ex: Bar do Zé" />
-          <Field label="Foto do bar *">
-            <input ref={fileRef} type="file" accept="image/*" required
-              onChange={e => { const f = e.target.files[0]; setFile(f||null); setPreview(f ? URL.createObjectURL(f) : null) }}
-              style={{ color: C.soft, fontSize: '14px', width: '100%', cursor: 'pointer' }} />
-          </Field>
-          {preview && (
-            <div style={{ borderRadius: '12px', overflow: 'hidden', marginBottom: '1.25rem', maxHeight: '200px' }}>
-              <img src={preview} alt="preview" style={{ width: '100%', objectFit: 'cover', display: 'block' }} />
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: '0.65rem' }}>
-            <GhostBtn onClick={() => setCreateOpen(false)}>Cancelar</GhostBtn>
-            <PrimaryBtn type="submit" disabled={saving || !barName.trim() || !file} style={{ flex: 1 }}>
+      <AddFab label="Novo bar" onClick={openCreate} />
+
+      {/* criar */}
+      <Sheet
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Cadastrar bar"
+        actions={
+          <>
+            <Button color="inherit" onClick={() => setCreateOpen(false)}>Cancelar</Button>
+            <Button type="submit" form="bar-create" variant="contained" fullWidth disabled={saving || !barName.trim() || !file}
+              startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <CheckRounded />}>
               {saving ? 'Enviando...' : 'Cadastrar bar'}
-            </PrimaryBtn>
-          </div>
-        </form>
+            </Button>
+          </>
+        }
+      >
+        <Box component="form" id="bar-create" onSubmit={handleUpload}>
+          <Stack spacing={2.25} sx={{ pt: 1 }}>
+            {error && <Alert severity="error">{error}</Alert>}
+            <TextField label="Nome do bar" required value={barName} onChange={e => setBarName(e.target.value)} placeholder="Ex: Bar do Zé" />
+            <FilePickerButton file={file} required label="Escolher foto do bar *"
+              onChange={f => { setFile(f); setPreview(f ? URL.createObjectURL(f) : null) }} />
+            {preview && <Box component="img" src={preview} alt="Prévia" sx={{ width: 1, maxHeight: 220, objectFit: 'cover', borderRadius: 3 }} />}
+          </Stack>
+        </Box>
       </Sheet>
 
-      {/* ── sheet: editar ── */}
-      <Sheet open={editOpen} onClose={() => setEditOpen(false)} title="Editar Bar">
-        <form onSubmit={handleEdit}>
-          <ErrorMsg msg={error} />
-          <TextInput label="Nome do bar" value={editName} onChange={setEditName} required />
-          <Field label="Nova foto (opcional)">
-            <input ref={editFileRef} type="file" accept="image/*"
-              onChange={e => { const f = e.target.files[0]; setEditFile(f||null); setEditPreview(f ? URL.createObjectURL(f) : null) }}
-              style={{ color: C.soft, fontSize: '14px', width: '100%', cursor: 'pointer' }} />
-          </Field>
-          {editPreview && (
-            <div style={{ borderRadius: '12px', overflow: 'hidden', marginBottom: '1.25rem', maxHeight: '200px' }}>
-              <img src={editPreview} alt="preview" style={{ width: '100%', objectFit: 'cover', display: 'block' }} />
-            </div>
-          )}
-          {!editPreview && editing && (
-            <div style={{ borderRadius: '12px', overflow: 'hidden', marginBottom: '1.25rem', maxHeight: '160px', border: `1px solid ${C.border}` }}>
-              <img src={editing.src} alt={editing.name} style={{ width: '100%', objectFit: 'cover', display: 'block' }} />
-            </div>
-          )}
-          <div style={{ display: 'flex', gap: '0.65rem' }}>
-            <GhostBtn onClick={() => setEditOpen(false)}>Cancelar</GhostBtn>
-            <PrimaryBtn type="submit" disabled={saving || !editName.trim()} style={{ flex: 1 }}>
+      {/* editar */}
+      <Sheet
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="Editar bar"
+        actions={
+          <>
+            <Button color="inherit" onClick={() => setEditOpen(false)}>Cancelar</Button>
+            <Button type="submit" form="bar-edit" variant="contained" fullWidth disabled={saving || !editName.trim()}
+              startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <CheckRounded />}>
               {saving ? 'Salvando...' : 'Salvar'}
-            </PrimaryBtn>
-          </div>
-        </form>
+            </Button>
+          </>
+        }
+      >
+        <Box component="form" id="bar-edit" onSubmit={handleEdit}>
+          <Stack spacing={2.25} sx={{ pt: 1 }}>
+            {error && <Alert severity="error">{error}</Alert>}
+            <TextField label="Nome do bar" required value={editName} onChange={e => setEditName(e.target.value)} />
+            <FilePickerButton file={editFile} label="Trocar foto (opcional)"
+              onChange={f => { setEditFile(f); setEditPreview(f ? URL.createObjectURL(f) : null) }} />
+            {(editPreview || editing) && (
+              <Box component="img" src={editPreview || editing.src} alt="Prévia" sx={{ width: 1, maxHeight: 200, objectFit: 'cover', borderRadius: 3, border: 1, borderColor: 'divider' }} />
+            )}
+          </Stack>
+        </Box>
       </Sheet>
-    </div>
+    </Box>
   )
 }
 
@@ -968,6 +1042,7 @@ function BaresTab() {
 
 function LoginScreen({ onLogin }) {
   const [form, setForm] = useState({ username: '', password: '' })
+  const [show, setShow] = useState(false)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
@@ -989,41 +1064,65 @@ function LoginScreen({ onLogin }) {
   }
 
   return (
-    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', padding: '1.5rem', background: C.bg }}>
-      <div style={{ width: '100%', maxWidth: '360px' }}>
-        <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
-          <div style={{ fontSize: '2.5rem', marginBottom: '0.5rem', color: C.accentText }}><i className="fa-solid fa-guitar" /></div>
-          <h1 style={{ margin: 0, fontSize: '1.6rem', fontWeight: 900, color: C.text, letterSpacing: '-0.03em' }}>Admin</h1>
-          <p style={{ margin: '0.25rem 0 0', color: C.muted, fontSize: '14px' }}>Banda Retrovers</p>
-        </div>
-        <div style={{ background: C.card, borderRadius: '20px', padding: '1.75rem', border: `1px solid ${C.border}` }}>
-          <ErrorMsg msg={error} />
-          <form onSubmit={submit}>
-            <TextInput label="Usuário" value={form.username} onChange={v => setForm(p => ({ ...p, username: v }))} required />
-            <TextInput label="Senha" type="password" value={form.password} onChange={v => setForm(p => ({ ...p, password: v }))} required />
-            <PrimaryBtn type="submit" disabled={loading} style={{ width: '100%', marginTop: '0.5rem' }}>
-              {loading ? 'Entrando...' : 'Entrar'}
-            </PrimaryBtn>
-          </form>
-        </div>
-      </div>
-    </div>
+    <Box sx={{
+      minHeight: '100dvh', display: 'grid', placeItems: 'center', p: 2.5,
+      background: t => `radial-gradient(60% 50% at 50% 0%, ${alpha(t.palette.primary.main, 0.18)}, transparent 70%), ${t.palette.background.default}`,
+    }}>
+      <Grow in>
+        <Box sx={{ width: 1, maxWidth: 380 }}>
+          <Stack alignItems="center" spacing={1.25} sx={{ mb: 3 }}>
+            <Avatar src="/logo.png" alt="Retrôvers" variant="rounded" sx={{ width: 72, height: 72, borderRadius: '18px', boxShadow: t => `0 10px 40px ${alpha(t.palette.primary.main, 0.35)}` }} />
+            <Typography variant="h5">Painel Retrôvers</Typography>
+            <Typography variant="body2" color="text.secondary">Entre para gerenciar shows e bares</Typography>
+          </Stack>
+          <Card sx={{ p: 3 }}>
+            <Box component="form" onSubmit={submit}>
+              <Stack spacing={2.25}>
+                {error && <Alert severity="error">{error}</Alert>}
+                <TextField label="Usuário" required autoComplete="username" value={form.username} onChange={e => setForm(p => ({ ...p, username: e.target.value }))} />
+                <TextField
+                  label="Senha" required autoComplete="current-password" type={show ? 'text' : 'password'}
+                  value={form.password} onChange={e => setForm(p => ({ ...p, password: e.target.value }))}
+                  slotProps={{
+                    input: {
+                      endAdornment: (
+                        <InputAdornment position="end">
+                          <IconButton onClick={() => setShow(s => !s)} edge="end" aria-label={show ? 'Ocultar senha' : 'Mostrar senha'}>
+                            {show ? <VisibilityOffRounded /> : <VisibilityRounded />}
+                          </IconButton>
+                        </InputAdornment>
+                      ),
+                    },
+                  }}
+                />
+                <Button type="submit" variant="contained" size="large" disabled={loading}
+                  startIcon={loading ? <CircularProgress size={18} color="inherit" /> : null}>
+                  {loading ? 'Entrando...' : 'Entrar'}
+                </Button>
+              </Stack>
+            </Box>
+          </Card>
+        </Box>
+      </Grow>
+    </Box>
   )
 }
 
 // ─── members sheet ────────────────────────────────────────────────────────────
 
 const EMPTY_MEMBER = { id: '', name: '', pixKey: '', city: '' }
+const initials = n => String(n || '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase()
 
 function MembersSheet({ open, onClose }) {
+  const { confirm, notify } = useFeedback()
   const [members, setMembers] = useState([])
   const [loading, setLoading] = useState(false)
-  const [editing, setEditing] = useState(null) // null = lista, {} = form
-  const [form, setForm]       = useState(EMPTY_MEMBER)
-  const [saving, setSaving]   = useState(false)
-  const [error, setError]     = useState('')
+  const [editing, setEditing] = useState(null) // null = lista
+  const [form, setForm] = useState(EMPTY_MEMBER)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
 
-  const setF = k => v => setForm(p => ({ ...p, [k]: v }))
+  const setF = k => e => setForm(p => ({ ...p, [k]: e.target.value }))
 
   useEffect(() => {
     if (!open) return
@@ -1037,70 +1136,92 @@ function MembersSheet({ open, onClose }) {
       .finally(() => setLoading(false))
   }, [open])
 
-  function openNew()  { setForm(EMPTY_MEMBER); setEditing('new') }
-  function openEdit(m){ setForm({ ...m });     setEditing(m.id)  }
+  function openNew() { setForm(EMPTY_MEMBER); setEditing('new') }
+  function openEdit(m) { setForm({ ...m }); setEditing(m.id) }
 
   async function save(e) {
     e.preventDefault()
     setSaving(true); setError('')
     try {
-      const res  = await fetch('/api/members', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
+      const res = await fetch('/api/members', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(form) })
       const data = await res.json()
       if (!res.ok) throw new Error(data.error || 'Erro ao salvar')
-      if (form.id) { setMembers(p => p.map(m => m.id === form.id ? data : m)) }
-      else         { setMembers(p => [...p, data].sort((a,b) => a.name.localeCompare(b.name))) }
+      if (form.id) setMembers(p => p.map(m => m.id === form.id ? data : m))
+      else setMembers(p => [...p, data].sort((a, b) => a.name.localeCompare(b.name)))
+      notify('Integrante salvo!')
       setEditing(null)
-    } catch(e) { setError(e.message) }
+    } catch (e) { setError(e.message) }
     finally { setSaving(false) }
   }
 
   async function del(m) {
-    if (!confirm(`Remover ${m.name}?`)) return
+    const ok = await confirm({ title: `Remover ${m.name}?`, confirmLabel: 'Remover', danger: true })
+    if (!ok) return
     await fetch(`/api/members?id=${m.id}`, { method: 'DELETE' })
     setMembers(p => p.filter(x => x.id !== m.id))
+    notify(`${m.name} removido.`)
   }
 
   return (
-    <Sheet open={open} onClose={onClose} title="Integrantes">
-      {error && <div style={{ background: C.dangerDim, border: `1px solid ${C.dangerBorder}`, borderRadius: '10px', padding: '0.65rem 0.9rem', color: C.danger, fontSize: '13px', marginBottom: '1rem' }}>{error}</div>}
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title={editing ? (editing === 'new' ? 'Novo integrante' : 'Editar integrante') : 'Integrantes'}
+      actions={editing ? (
+        <>
+          <Button color="inherit" onClick={() => setEditing(null)}>Voltar</Button>
+          <Button type="submit" form="member-form" variant="contained" fullWidth disabled={saving}
+            startIcon={saving ? <CircularProgress size={18} color="inherit" /> : <CheckRounded />}>
+            {saving ? 'Salvando...' : 'Salvar'}
+          </Button>
+        </>
+      ) : (
+        <Button variant="outlined" fullWidth startIcon={<AddRounded />} onClick={openNew}>Adicionar integrante</Button>
+      )}
+    >
+      {error && <Alert severity="error" sx={{ mb: 2 }}>{error}</Alert>}
 
       {editing ? (
-        <form onSubmit={save}>
-          <TextInput label="Nome" value={form.name} onChange={setF('name')} required />
-          <TextInput label="Chave PIX (CPF, e-mail, telefone ou aleatória)" value={form.pixKey} onChange={setF('pixKey')} />
-          <TextInput label="Cidade" value={form.city} onChange={setF('city')} />
-          <div style={{ display: 'flex', gap: '0.6rem', marginTop: '0.5rem' }}>
-            <button type="button" onClick={() => setEditing(null)}
-              style={{ flex: 1, background: C.surface, border: `1px solid ${C.border}`, borderRadius: '10px', padding: '0.75rem', color: C.muted, fontWeight: 700, fontSize: '14px', cursor: 'pointer' }}>
-              Cancelar
-            </button>
-            <button type="submit" disabled={saving}
-              style={{ flex: 2, background: C.accent, border: 'none', borderRadius: '10px', padding: '0.75rem', color: '#0b0d10', fontWeight: 800, fontSize: '14px', cursor: 'pointer', opacity: saving ? 0.7 : 1 }}>
-              {saving ? 'Salvando...' : 'Salvar'}
-            </button>
-          </div>
-        </form>
+        <Box component="form" id="member-form" onSubmit={save}>
+          <Stack spacing={2.25} sx={{ pt: 1 }}>
+            <TextField label="Nome" required value={form.name} onChange={setF('name')} />
+            <TextField label="Chave PIX" helperText="CPF, e-mail, telefone ou chave aleatória" value={form.pixKey} onChange={setF('pixKey')}
+              slotProps={{ input: { startAdornment: <InputAdornment position="start"><KeyRounded fontSize="small" /></InputAdornment> } }} />
+            <TextField label="Cidade" value={form.city} onChange={setF('city')}
+              slotProps={{ input: { startAdornment: <InputAdornment position="start"><LocationOnRounded fontSize="small" /></InputAdornment> } }} />
+          </Stack>
+        </Box>
       ) : (
         <>
-          {loading && <p style={{ textAlign: 'center', color: C.muted }}>Carregando...</p>}
+          {loading && <ListSkeleton rows={3} height={64} />}
           {!loading && members.length === 0 && (
-            <p style={{ textAlign: 'center', color: C.muted, fontSize: '13px' }}>Nenhum integrante cadastrado.</p>
+            <EmptyState icon={<GroupsRounded />} title="Nenhum integrante cadastrado" />
           )}
-          {members.map(m => (
-            <div key={m.id} style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '0.75rem 0.9rem', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, color: C.text, fontSize: '14px' }}>{m.name}</div>
-                {m.pixKey && <div style={{ color: C.muted, fontSize: '12px', marginTop: '2px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}><i className="fa-solid fa-key" style={{ marginRight: '4px', fontSize: '10px' }} />{m.pixKey}</div>}
-                {m.city   && <div style={{ color: C.muted, fontSize: '12px' }}><i className="fa-solid fa-location-dot" style={{ marginRight: '4px', fontSize: '10px' }} />{m.city}</div>}
-              </div>
-              <button onClick={() => openEdit(m)} style={{ background: 'none', border: 'none', color: C.accentText, cursor: 'pointer', padding: '0.35rem', fontSize: '14px' }}><i className="fa-solid fa-pen" /></button>
-              <button onClick={() => del(m)}       style={{ background: 'none', border: 'none', color: C.danger,     cursor: 'pointer', padding: '0.35rem', fontSize: '14px' }}><i className="fa-solid fa-trash" /></button>
-            </div>
-          ))}
-          <button onClick={openNew}
-            style={{ width: '100%', background: C.accentDim, border: `1px dashed ${C.accent}`, borderRadius: '12px', padding: '0.75rem', color: C.accentText, fontWeight: 700, fontSize: '14px', cursor: 'pointer', marginTop: '0.25rem' }}>
-            <i className="fa-solid fa-plus" style={{ marginRight: '6px' }} />Adicionar integrante
-          </button>
+          <List disablePadding>
+            {members.map(m => (
+              <ListItem
+                key={m.id}
+                disablePadding
+                sx={{ mb: 1, border: 1, borderColor: 'divider', borderRadius: 3, overflow: 'hidden' }}
+                secondaryAction={
+                  <Tooltip title="Remover">
+                    <IconButton edge="end" color="error" onClick={() => del(m)}><DeleteOutlineRounded /></IconButton>
+                  </Tooltip>
+                }
+              >
+                <ListItemButton onClick={() => openEdit(m)} sx={{ pr: 7 }}>
+                  <ListItemAvatar>
+                    <Avatar sx={{ bgcolor: 'primary.main', color: 'primary.contrastText', fontWeight: 800 }}>{initials(m.name)}</Avatar>
+                  </ListItemAvatar>
+                  <ListItemText
+                    primary={<Typography fontWeight={700}>{m.name}</Typography>}
+                    secondary={[m.pixKey && `PIX: ${m.pixKey}`, m.city].filter(Boolean).join(' · ') || 'Sem chave PIX'}
+                    slotProps={{ secondary: { noWrap: true } }}
+                  />
+                </ListItemButton>
+              </ListItem>
+            ))}
+          </List>
         </>
       )}
     </Sheet>
@@ -1110,23 +1231,23 @@ function MembersSheet({ open, onClose }) {
 // ─── payment sheet ────────────────────────────────────────────────────────────
 
 function PaymentSheet({ open, onClose, show }) {
-  const [members, setMembers]   = useState([])
-  const [loading, setLoading]   = useState(false)
+  const { notify } = useFeedback()
+  const [members, setMembers] = useState([])
+  const [loading, setLoading] = useState(false)
   const [selected, setSelected] = useState([])
-  const [splits, setSplits]     = useState({})
-  const [locked, setLocked]     = useState(new Set()) // ids com valor fixado manualmente
-  const [copied, setCopied]     = useState(null)
-  const [pixInfo, setPixInfo]   = useState({})
+  const [splits, setSplits] = useState({})
+  const [locked, setLocked] = useState(new Set()) // ids com valor fixado manualmente
+  const [copied, setCopied] = useState(null)
+  const [pixInfo, setPixInfo] = useState({})
 
-  const total  = show?.valor || 0
-  const fmtBRL = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', minimumFractionDigits: 2 })
+  const total = show?.valor || 0
 
   // Distribui igualmente entre ids, respeitando os travados
   function buildEqualSplits(ids, currentSplits, lockedSet) {
-    const free   = ids.filter(id => !lockedSet.has(id))
-    const fixed  = ids.filter(id =>  lockedSet.has(id))
+    const free = ids.filter(id => !lockedSet.has(id))
+    const fixed = ids.filter(id => lockedSet.has(id))
     const usedByFixed = fixed.reduce((acc, id) => acc + (parseFloat(currentSplits[id]) || 0), 0)
-    const remaining   = parseFloat((total - usedByFixed).toFixed(2))
+    const remaining = parseFloat((total - usedByFixed).toFixed(2))
     const map = { ...currentSplits }
     if (free.length === 0) return map
     const each = parseFloat((remaining / free.length).toFixed(2))
@@ -1153,6 +1274,7 @@ function PaymentSheet({ open, onClose, show }) {
       })
       .catch(() => {})
       .finally(() => setLoading(false))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, total])
 
   function toggleMember(id) {
@@ -1169,29 +1291,30 @@ function PaymentSheet({ open, onClose, show }) {
     setSplits(buildEqualSplits(selected, {}, new Set()))
   }
 
+  function unlock(id) {
+    const next = new Set(locked); next.delete(id); setLocked(next)
+    setSplits(p => buildEqualSplits(selected, p, next))
+  }
+
   // Ajuste manual: trava o integrante e redistribui o restante
   function setAmount(id, val) {
     const nextSplits = { ...splits, [id]: val }
     const nextLocked = new Set(locked).add(id)
     setLocked(nextLocked)
-    // Só redistribui se o valor já está preenchido (não enquanto digita)
     const num = parseFloat(val)
-    if (!isNaN(num) && val !== '' && val !== '-') {
-      setSplits(buildEqualSplits(selected, nextSplits, nextLocked))
-    } else {
-      setSplits(nextSplits)
-    }
+    if (!isNaN(num) && val !== '' && val !== '-') setSplits(buildEqualSplits(selected, nextSplits, nextLocked))
+    else setSplits(nextSplits)
   }
 
   const splitSum = selected.reduce((acc, id) => acc + (parseFloat(splits[id]) || 0), 0)
   const remainder = parseFloat((total - splitSum).toFixed(2))
-  const balanced  = Math.abs(remainder) < 0.01
+  const balanced = Math.abs(remainder) < 0.01
 
   async function copyPix(member) {
     const amount = parseFloat(splits[member.id]) || 0
-    if (!member.pixKey) { alert('Integrante sem chave PIX cadastrada.'); return }
+    if (!member.pixKey) { notify('Integrante sem chave PIX cadastrada.', 'warning'); return }
     try {
-      const res  = await fetch('/api/pix', {
+      const res = await fetch('/api/pix', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pixKey: member.pixKey, amount, name: member.name, city: member.city }),
@@ -1201,124 +1324,111 @@ function PaymentSheet({ open, onClose, show }) {
       setPixInfo(p => ({ ...p, [member.id]: { payload: data.payload, normalizedKey: data.normalizedKey } }))
       await navigator.clipboard.writeText(data.payload)
       setCopied(member.id)
+      notify(`PIX de ${member.name} copiado!`)
       setTimeout(() => setCopied(null), 2500)
     } catch (e) {
-      alert(`Erro ao gerar PIX: ${e.message}`)
+      notify(`Erro ao gerar PIX: ${e.message}`, 'error')
     }
   }
 
   if (!show) return null
 
   return (
-    <Sheet open={open} onClose={onClose} title="Pagamento do Show">
-      {/* resumo do show */}
-      <div style={{ background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '0.85rem 1rem', marginBottom: '1rem' }}>
-        <div style={{ fontWeight: 800, color: C.text, fontSize: '15px', marginBottom: '2px' }}>{show.venue}</div>
-        <div style={{ color: C.muted, fontSize: '12px', marginBottom: '0.5rem' }}><i className="fa-solid fa-location-dot" style={{ marginRight: '4px' }} />{show.city}</div>
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '0.5rem' }}>
-          <span style={{ color: C.muted, fontSize: '12px' }}>Valor total:</span>
-          <span style={{ color: C.success, fontWeight: 900, fontSize: '20px' }}>{fmtBRL(total)}</span>
-        </div>
-      </div>
+    <Sheet open={open} onClose={onClose} title="Pagamento do show">
+      <Card sx={{ p: 2, mb: 2, bgcolor: t => alpha(t.palette.success.main, 0.06), borderColor: t => alpha(t.palette.success.main, 0.3) }}>
+        <Typography fontWeight={800}>{show.venue}</Typography>
+        <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: 'text.secondary', mb: 1 }}>
+          <LocationOnRounded sx={{ fontSize: 15 }} /><Typography variant="caption">{show.city}</Typography>
+        </Stack>
+        <Typography variant="caption" color="text.secondary">Valor total</Typography>
+        <Typography variant="h5" color="success.main">{fmtBRL2(total)}</Typography>
+      </Card>
 
-      {loading && <p style={{ textAlign: 'center', color: C.muted, fontSize: '13px' }}>Carregando integrantes...</p>}
+      {loading && <ListSkeleton rows={3} height={96} />}
 
       {!loading && members.length === 0 && (
-        <p style={{ textAlign: 'center', color: C.muted, fontSize: '13px' }}>
-          Cadastre integrantes no Dashboard → Gerenciar Integrantes.
-        </p>
+        <Alert severity="info">Cadastre integrantes em Dashboard → Integrantes.</Alert>
       )}
 
       {!loading && members.length > 0 && (
         <>
-          {/* cabeçalho divisão */}
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.6rem' }}>
-            <span style={{ fontSize: '11px', fontWeight: 700, color: C.muted, textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1 }}>
+            <Typography variant="overline" color="text.secondary">
               Dividir entre {selected.length} integrante{selected.length !== 1 ? 's' : ''}
-            </span>
-            <button onClick={redistributeEqual}
-              style={{ background: 'none', border: 'none', color: locked.size > 0 ? C.accentText : C.muted, fontSize: '11px', fontWeight: 700, cursor: 'pointer', padding: 0 }}>
-              <i className="fa-solid fa-rotate" style={{ marginRight: '3px' }} />Redistribuir igual{locked.size > 0 ? ` (${locked.size} fixado${locked.size > 1 ? 's' : ''})` : ''}
-            </button>
-          </div>
+            </Typography>
+            <Button size="small" startIcon={<SyncRounded />} onClick={redistributeEqual} color={locked.size > 0 ? 'primary' : 'inherit'}>
+              Redistribuir{locked.size > 0 ? ` (${locked.size})` : ''}
+            </Button>
+          </Stack>
 
-          {/* lista de integrantes */}
-          {members.map(m => {
-            const sel    = selected.includes(m.id)
-            const isLock = locked.has(m.id)
-            const amount = parseFloat(splits[m.id]) || 0
-            const isCop  = copied === m.id
-            return (
-              <div key={m.id} style={{ background: sel ? C.card : C.surface, border: `1px solid ${sel ? C.border : 'transparent'}`, borderRadius: '12px', padding: '0.75rem 0.9rem', marginBottom: '0.55rem', transition: 'background 0.2s' }}>
-                {/* linha nome + toggle */}
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', marginBottom: sel ? '0.6rem' : 0 }}>
-                  <span onClick={() => toggleMember(m.id)}
-                    style={{ width: '20px', height: '20px', borderRadius: '50%', border: `2px solid ${sel ? C.accent : C.border}`, background: sel ? C.accent : 'transparent', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', flexShrink: 0, transition: 'all 0.2s' }}>
-                    {sel && <i className="fa-solid fa-check" style={{ fontSize: '9px', color: '#0b0d10' }} />}
-                  </span>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, color: sel ? C.text : C.muted, fontSize: '14px' }}>{m.name}</div>
-                    {m.pixKey && <div style={{ color: C.muted, fontSize: '11px', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{m.pixKey}</div>}
-                  </div>
-                  {sel && (
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
-                      <span style={{ color: isLock ? C.accentText : C.success, fontWeight: 800, fontSize: '14px' }}>{fmtBRL(amount)}</span>
-                      <button onClick={() => {
-                        if (isLock) {
-                          const next = new Set(locked); next.delete(m.id); setLocked(next)
-                          setSplits(p => buildEqualSplits(selected, p, next))
-                        }
-                      }} title={isLock ? 'Clique para liberar e redistribuir' : 'Valor livre'}
-                        style={{ background: 'none', border: 'none', cursor: isLock ? 'pointer' : 'default', color: isLock ? C.accentText : 'transparent', fontSize: '11px', padding: 0, lineHeight: 1 }}>
-                        <i className={isLock ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'} />
-                      </button>
-                    </div>
-                  )}
-                </div>
-
-                {/* controles de valor + botão pagar */}
-                {sel && (
-                  <>
-                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                      <div style={{ position: 'relative', flex: 1 }}>
-                        <span style={{ position: 'absolute', left: '0.7rem', top: '50%', transform: 'translateY(-50%)', color: C.muted, fontSize: '12px', pointerEvents: 'none' }}>R$</span>
-                        <input type="number" value={splits[m.id] ?? ''} min="0" step="0.01"
-                          onChange={e => setAmount(m.id, e.target.value)}
-                          style={{ width: '100%', background: C.surface, border: `1px solid ${C.border}`, borderRadius: '8px', padding: '0.45rem 0.7rem 0.45rem 2.2rem', color: C.text, fontSize: '14px', fontWeight: 700, boxSizing: 'border-box', outline: 'none' }} />
-                      </div>
-                      <button onClick={() => copyPix(m)} disabled={!m.pixKey || amount <= 0}
-                        style={{ background: isCop ? C.success : C.accent, border: 'none', borderRadius: '8px', padding: '0.45rem 0.85rem', color: '#0b0d10', fontWeight: 800, fontSize: '12px', cursor: m.pixKey && amount > 0 ? 'pointer' : 'not-allowed', opacity: (!m.pixKey || amount <= 0) ? 0.5 : 1, whiteSpace: 'nowrap', transition: 'background 0.25s', flexShrink: 0 }}>
-                        {isCop
-                          ? <><i className="fa-solid fa-check" style={{ marginRight: '4px' }} />Copiado!</>
-                          : <><i className="fa-brands fa-pix" style={{ marginRight: '4px' }} />Copiar PIX</>
-                        }
-                      </button>
-                    </div>
-                    {pixInfo[m.id] && (
-                      <div style={{ marginTop: '0.45rem', background: C.bg, borderRadius: '7px', padding: '0.5rem 0.65rem' }}>
-                        <div style={{ color: C.muted, fontSize: '10px', marginBottom: '3px' }}>
-                          Chave: <strong style={{ color: C.accentText }}>{pixInfo[m.id].normalizedKey}</strong>
-                        </div>
-                        <div style={{ color: C.muted, fontSize: '9px', wordBreak: 'break-all', lineHeight: 1.4, fontFamily: 'monospace' }}>
-                          {pixInfo[m.id].payload}
-                        </div>
-                      </div>
+          <Stack spacing={1}>
+            {members.map(m => {
+              const sel = selected.includes(m.id)
+              const isLock = locked.has(m.id)
+              const amount = parseFloat(splits[m.id]) || 0
+              const isCop = copied === m.id
+              return (
+                <Card key={m.id} sx={{ p: 1.5, opacity: sel ? 1 : 0.55, transition: 'opacity .2s' }}>
+                  <Stack direction="row" alignItems="center" spacing={1}>
+                    <Checkbox checked={sel} onChange={() => toggleMember(m.id)} sx={{ p: 0.5 }} />
+                    <Box sx={{ flex: 1, minWidth: 0 }}>
+                      <Typography fontWeight={700} noWrap>{m.name}</Typography>
+                      {m.pixKey && <Typography variant="caption" color="text.secondary" noWrap component="div">{m.pixKey}</Typography>}
+                    </Box>
+                    {sel && (
+                      <Stack direction="row" alignItems="center" spacing={0.25}>
+                        <Typography fontWeight={800} color={isLock ? 'primary.light' : 'success.main'}>{fmtBRL2(amount)}</Typography>
+                        <Tooltip title={isLock ? 'Valor fixado — clique para liberar' : 'Valor dividido automaticamente'}>
+                          <span>
+                            <IconButton size="small" disabled={!isLock} onClick={() => unlock(m.id)}>
+                              {isLock ? <LockRounded fontSize="small" color="primary" /> : <LockOpenRounded fontSize="small" />}
+                            </IconButton>
+                          </span>
+                        </Tooltip>
+                      </Stack>
                     )}
-                  </>
-                )}
-              </div>
-            )
-          })}
+                  </Stack>
 
-          {/* rodapé com saldo */}
-          <div style={{ background: balanced ? C.successDim : C.dangerDim, border: `1px solid ${balanced ? C.successBorder : C.dangerBorder}`, borderRadius: '10px', padding: '0.65rem 0.9rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '0.5rem' }}>
-            <span style={{ fontSize: '12px', fontWeight: 700, color: balanced ? C.success : C.danger }}>
-              {balanced ? <><i className="fa-solid fa-circle-check" style={{ marginRight: '5px' }} />Divisão ok</> : <><i className="fa-solid fa-triangle-exclamation" style={{ marginRight: '5px' }} />{remainder > 0 ? `Faltam ${fmtBRL(remainder)}` : `Excede ${fmtBRL(-remainder)}`}</>}
-            </span>
-            <span style={{ fontSize: '12px', color: C.muted }}>
-              Total: <strong style={{ color: C.text }}>{fmtBRL(splitSum)}</strong> / {fmtBRL(total)}
-            </span>
-          </div>
+                  {sel && (
+                    <>
+                      <Stack direction="row" spacing={1} sx={{ mt: 1.25 }}>
+                        <TextField
+                          size="small" type="number" value={splits[m.id] ?? ''} onChange={e => setAmount(m.id, e.target.value)}
+                          slotProps={{ input: { startAdornment: <InputAdornment position="start">R$</InputAdornment> }, htmlInput: { min: 0, step: '0.01' } }}
+                        />
+                        <Button
+                          variant="contained" color={isCop ? 'success' : 'primary'} onClick={() => copyPix(m)}
+                          disabled={!m.pixKey || amount <= 0} sx={{ whiteSpace: 'nowrap', flexShrink: 0 }}
+                          startIcon={isCop ? <CheckRounded /> : <ContentCopyRounded />}
+                        >
+                          {isCop ? 'Copiado!' : 'Copiar PIX'}
+                        </Button>
+                      </Stack>
+                      {pixInfo[m.id] && (
+                        <Paper variant="outlined" sx={{ mt: 1, p: 1, bgcolor: 'background.default' }}>
+                          <Typography variant="caption" color="text.secondary" component="div">
+                            Chave: <Box component="strong" sx={{ color: 'primary.light' }}>{pixInfo[m.id].normalizedKey}</Box>
+                          </Typography>
+                          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace', wordBreak: 'break-all', fontSize: 10 }} component="div">
+                            {pixInfo[m.id].payload}
+                          </Typography>
+                        </Paper>
+                      )}
+                    </>
+                  )}
+                </Card>
+              )
+            })}
+          </Stack>
+
+          <Alert
+            sx={{ mt: 2 }}
+            severity={balanced ? 'success' : 'warning'}
+            icon={balanced ? <CheckCircleRounded /> : <WarningAmberRounded />}
+            action={<Typography variant="caption" sx={{ pt: 0.75, pr: 1 }}>{fmtBRL2(splitSum)} / {fmtBRL2(total)}</Typography>}
+          >
+            {balanced ? 'Divisão ok' : remainder > 0 ? `Faltam ${fmtBRL2(remainder)}` : `Excede ${fmtBRL2(-remainder)}`}
+          </Alert>
         </>
       )}
     </Sheet>
@@ -1327,32 +1437,16 @@ function PaymentSheet({ open, onClose, show }) {
 
 // ─── dashboard tab ────────────────────────────────────────────────────────────
 
-const MESES = ['Jan','Fev','Mar','Abr','Mai','Jun','Jul','Ago','Set','Out','Nov','Dez']
+const MESES = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez']
 
-const DASH_CSS = `
-  @keyframes dashFadeUp {
-    from { opacity:0; transform:translateY(10px); }
-    to   { opacity:1; transform:translateY(0);    }
-  }
-  @keyframes dashNumPop {
-    0%   { opacity:0; transform:scale(0.8);  }
-    65%  {            transform:scale(1.06); }
-    100% { opacity:1; transform:scale(1);    }
-  }
-  @keyframes dashBarGrow {
-    from { transform:scaleX(0); transform-origin:left; }
-    to   { transform:scaleX(1); transform-origin:left; }
-  }
-`
-
-function useAnimatedValue(target, duration = 480) {
+function useAnimatedValue(target, duration = 600) {
   const [val, setVal] = useState(target)
   const fromRef = useRef(target)
-  const rafRef  = useRef(null)
+  const rafRef = useRef(null)
   useEffect(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current)
     const from = fromRef.current
-    const t0   = performance.now()
+    const t0 = performance.now()
     function tick(now) {
       const t = Math.min((now - t0) / duration, 1)
       const e = 1 - Math.pow(1 - t, 3)
@@ -1367,34 +1461,69 @@ function useAnimatedValue(target, duration = 480) {
   return val
 }
 
-function MetricCard({ label, numericValue, format, icon, color, delay = 0 }) {
+function MetricCard({ label, numericValue, format, icon, color = 'primary', delay = 0 }) {
   const animated = useAnimatedValue(numericValue)
   return (
-    <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: '14px', padding: '1rem', flex: 1, minWidth: 0, animation: `dashFadeUp 0.35s ease ${delay}s both` }}>
-      <div style={{ color: color || C.muted, fontSize: '1.2rem', marginBottom: '0.4rem' }}><i className={icon} /></div>
-      <div key={numericValue} style={{ color: C.text, fontSize: '1.15rem', fontWeight: 900, lineHeight: 1, animation: 'dashNumPop 0.3s ease both' }}>
-        {format ? format(animated) : animated}
-      </div>
-      <div style={{ color: C.muted, fontSize: '11px', fontWeight: 700, marginTop: '0.25rem', textTransform: 'uppercase', letterSpacing: '0.05em' }}>{label}</div>
-    </div>
+    <Grow in timeout={400 + delay}>
+      <Card sx={{ p: 2, minWidth: 0 }}>
+        <Avatar sx={{ width: 40, height: 40, mb: 1.25, bgcolor: t => alpha(t.palette[color].main, 0.14), color: `${color}.main` }}>
+          {icon}
+        </Avatar>
+        <Typography variant="h5" noWrap>{format ? format(animated) : animated}</Typography>
+        <Typography variant="overline" color="text.secondary" sx={{ lineHeight: 1.6 }}>{label}</Typography>
+      </Card>
+    </Grow>
   )
 }
 
-function MiniBar({ value, max, color }) {
+function BarRow({ label, value, max, color = 'primary', right, active, onClick, icon }) {
   const pct = max > 0 ? Math.round((value / max) * 100) : 0
+  const content = (
+    <Stack direction="row" alignItems="center" spacing={1.25} sx={{ width: 1 }}>
+      <Stack direction="row" alignItems="center" spacing={0.5} sx={{ width: 96, flexShrink: 0, color: active ? 'primary.light' : 'text.secondary' }}>
+        {icon}
+        <Typography variant="caption" fontWeight={active ? 800 : 500} noWrap>{label}</Typography>
+      </Stack>
+      <LinearProgress variant="determinate" value={pct} color={color}
+        sx={{ flex: 1, height: 8, borderRadius: 4, bgcolor: 'action.hover', '& .MuiLinearProgress-bar': { borderRadius: 4 } }} />
+      <Typography variant="body2" fontWeight={700} sx={{ width: 24, textAlign: 'right' }}>{value}</Typography>
+      {right !== undefined && (
+        <Typography variant="caption" color={active ? 'primary.light' : 'text.secondary'} sx={{ width: 72, textAlign: 'right' }} noWrap>{right}</Typography>
+      )}
+    </Stack>
+  )
+  if (!onClick) return <Box sx={{ py: 0.6 }}>{content}</Box>
   return (
-    <div style={{ flex: 1, height: '6px', background: C.surface, borderRadius: '3px', overflow: 'hidden' }}>
-      <div style={{ width: `${pct}%`, height: '100%', background: color || C.accent, borderRadius: '3px', transition: 'width 0.5s cubic-bezier(0.4,0,0.2,1)' }} />
-    </div>
+    <ButtonBase onClick={onClick} sx={{
+      width: 1, borderRadius: 2, px: 1, py: 0.6, my: 0.25,
+      bgcolor: t => active ? alpha(t.palette.primary.main, 0.1) : 'transparent',
+      '&:hover': { bgcolor: 'action.hover' },
+    }}>
+      {content}
+    </ButtonBase>
+  )
+}
+
+function Panel({ title, icon, children, delay = 0 }) {
+  return (
+    <Grow in timeout={450 + delay}>
+      <Card sx={{ p: 2 }}>
+        <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 1.25, color: 'text.secondary' }}>
+          {icon}
+          <Typography variant="overline">{title}</Typography>
+        </Stack>
+        {children}
+      </Card>
+    </Grow>
   )
 }
 
 function DashboardTab() {
-  const [shows, setShows]         = useState([])
-  const [loading, setLoading]     = useState(false)
-  const [year, setYear]           = useState(new Date().getFullYear())
+  const [shows, setShows] = useState([])
+  const [loading, setLoading] = useState(false)
+  const [year, setYear] = useState(new Date().getFullYear())
   const _curMonth = new Date().getMonth()
-  const [range, setRange]         = useState([_curMonth, _curMonth])
+  const [range, setRange] = useState([_curMonth, _curMonth])
   const [membersOpen, setMembersOpen] = useState(false)
 
   useEffect(() => {
@@ -1406,19 +1535,14 @@ function DashboardTab() {
       .finally(() => setLoading(false))
   }, [])
 
-  // ── lógica de seleção de range ──────────────────────────────────────────────
+  // ── seleção de range ──
   function handleMonthClick(i) {
-    if (!range) {
-      setRange([i, i])
-    } else {
+    if (!range) setRange([i, i])
+    else {
       const [a, b] = range
-      if (a === b && a === i) {
-        setRange(null) // deseleciona mês único
-      } else if (a === b) {
-        setRange([Math.min(a, i), Math.max(a, i)]) // forma o range
-      } else {
-        setRange(null) // terceiro clique sempre limpa
-      }
+      if (a === b && a === i) setRange(null)
+      else if (a === b) setRange([Math.min(a, i), Math.max(a, i)])
+      else setRange(null)
     }
   }
 
@@ -1430,9 +1554,8 @@ function DashboardTab() {
     return 'none'
   }
 
-  // ── derivações ──────────────────────────────────────────────────────────────
+  // ── derivações ──
   const now = new Date()
-  const fmt = v => v.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 })
 
   function inPeriod(s) {
     const d = new Date(s.date)
@@ -1444,13 +1567,13 @@ function DashboardTab() {
     return true
   }
 
-  const realizados = shows.filter(s => !s.cancelado && new Date(s.date) < now  && inPeriod(s))
-  const cancelados = shows.filter(s =>  s.cancelado                            && inPeriod(s))
-  const proximos   = shows.filter(s => !s.cancelado && new Date(s.date) >= now && inPeriod(s))
+  const realizados = shows.filter(s => !s.cancelado && new Date(s.date) < now && inPeriod(s))
+  const cancelados = shows.filter(s => s.cancelado && inPeriod(s))
+  const proximos = shows.filter(s => !s.cancelado && new Date(s.date) >= now && inPeriod(s))
 
   const faturamento = realizados.reduce((a, s) => a + (s.valor || 0), 0)
-  const total       = realizados.length + cancelados.length
-  const taxaCanc    = total > 0 ? Math.round((cancelados.length / total) * 100) : 0
+  const total = realizados.length + cancelados.length
+  const taxaCanc = total > 0 ? Math.round((cancelados.length / total) * 100) : 0
 
   const showsPorMes = MESES.map((_, i) => {
     const mes = shows.filter(s => {
@@ -1463,7 +1586,7 @@ function DashboardTab() {
 
   const cidadeMap = {}
   realizados.forEach(s => { if (s.city) cidadeMap[s.city] = (cidadeMap[s.city] || 0) + 1 })
-  const cidades   = Object.entries(cidadeMap).sort((a, b) => b[1] - a[1]).slice(0, 6)
+  const cidades = Object.entries(cidadeMap).sort((a, b) => b[1] - a[1]).slice(0, 6)
   const maxCidade = Math.max(...cidades.map(([, n]) => n), 1)
 
   const eletricos = realizados.filter(s => s.tipo === 'eletrico').length
@@ -1475,189 +1598,218 @@ function DashboardTab() {
       ? `${MESES[range[0]]}/${year}`
       : `${MESES[range[0]]}–${MESES[range[1]]}/${year}`
 
-  // instrução exibida abaixo dos meses
   const rangeHint = !range
-    ? 'Clique para selecionar mês ou intervalo'
+    ? 'Toque para selecionar um mês ou intervalo'
     : range[0] === range[1]
-      ? 'Clique em outro mês para formar intervalo'
-      : 'Clique novamente para limpar'
+      ? 'Toque em outro mês para formar intervalo'
+      : 'Toque novamente para limpar'
 
   return (
-    <div style={{ paddingBottom: `${NAV_H + 24}px` }}>
-      <style>{DASH_CSS}</style>
-
-      {/* botão gerenciar integrantes */}
-      <button onClick={() => setMembersOpen(true)}
-        style={{ width: '100%', background: C.surface, border: `1px solid ${C.border}`, borderRadius: '12px', padding: '0.75rem 1rem', color: C.accentText, fontWeight: 700, fontSize: '13px', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '0.5rem', marginBottom: '1rem' }}>
-        <i className="fa-solid fa-users" />
-        <span style={{ flex: 1, textAlign: 'left' }}>Gerenciar Integrantes</span>
-        <i className="fa-solid fa-chevron-right" style={{ color: C.muted, fontSize: '11px' }} />
-      </button>
+    <Box sx={{ pb: 4 }}>
+      <Card sx={{ mb: 2 }}>
+        <CardActionArea onClick={() => setMembersOpen(true)} sx={{ p: 2 }}>
+          <Stack direction="row" spacing={1.5} alignItems="center">
+            <Avatar sx={{ bgcolor: t => alpha(t.palette.primary.main, 0.14), color: 'primary.light' }}><GroupsRounded /></Avatar>
+            <Box sx={{ flex: 1 }}>
+              <Typography fontWeight={700}>Integrantes</Typography>
+              <Typography variant="caption" color="text.secondary">Nomes e chaves PIX para dividir os cachês</Typography>
+            </Box>
+            <ChevronRightRounded color="disabled" />
+          </Stack>
+        </CardActionArea>
+      </Card>
 
       <MembersSheet open={membersOpen} onClose={() => setMembersOpen(false)} />
 
-      {loading && <p style={{ textAlign: 'center', color: C.muted, padding: '3rem 0' }}>Carregando...</p>}
+      {loading && <ListSkeleton rows={4} height={120} />}
 
       {!loading && (
-        <>
-          {/* ── seletor de período ──────────────────────────────── */}
-          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: '14px', padding: '0.8rem 0.9rem', marginBottom: '1rem', animation: 'dashFadeUp 0.3s ease both' }}>
-            {/* linha do ano */}
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.7rem' }}>
-              <span style={{ fontSize: '11px', fontWeight: 700, color: C.muted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>
-                <i className="fa-solid fa-filter" style={{ marginRight: '5px' }} />Período
-              </span>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                <button onClick={() => { setYear(y => y - 1); setRange(null) }}
-                  style={{ background: C.surface, border: 'none', borderRadius: '6px', padding: '3px 11px', color: C.muted, cursor: 'pointer', fontSize: '14px' }}>‹</button>
-                <span style={{ color: C.text, fontWeight: 800, fontSize: '15px', minWidth: '44px', textAlign: 'center' }}>{year}</span>
-                <button onClick={() => { setYear(y => y + 1); setRange(null) }}
-                  style={{ background: C.surface, border: 'none', borderRadius: '6px', padding: '3px 11px', color: C.muted, cursor: 'pointer', fontSize: '14px' }}>›</button>
-              </div>
-            </div>
-
-            {/* grade de meses 4×3 */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '5px', marginBottom: '0.5rem' }}>
-              <button onClick={() => setRange(null)}
-                style={{ gridColumn: 'span 4', background: !range ? C.accent : C.surface, border: 'none', borderRadius: '7px', padding: '5px 0', color: !range ? '#0b0d10' : C.muted, fontSize: '11px', fontWeight: 700, cursor: 'pointer', transition: 'background 0.2s, color 0.2s' }}>
-                Todos os meses
-              </button>
+        <Stack spacing={2}>
+          {/* seletor de período */}
+          <Panel title="Período" icon={<CalendarMonthRounded fontSize="small" />}>
+            <Stack direction="row" alignItems="center" justifyContent="center" spacing={1} sx={{ mb: 1.5 }}>
+              <IconButton onClick={() => { setYear(y => y - 1); setRange(null) }} aria-label="Ano anterior"><ChevronLeftRounded /></IconButton>
+              <Typography variant="h6" sx={{ minWidth: 64, textAlign: 'center' }}>{year}</Typography>
+              <IconButton onClick={() => { setYear(y => y + 1); setRange(null) }} aria-label="Próximo ano"><ChevronRightRounded /></IconButton>
+            </Stack>
+            <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(4, 1fr)', sm: 'repeat(6, 1fr)' }, gap: 0.75 }}>
+              <Chip
+                label="Ano inteiro" clickable onClick={() => setRange(null)}
+                color={!range ? 'primary' : 'default'} variant={!range ? 'filled' : 'outlined'}
+                sx={{ gridColumn: '1 / -1' }}
+              />
               {MESES.map((m, i) => {
                 const st = monthState(i)
-                const isEdge   = st === 'edge'
-                const isMid    = st === 'middle'
-                const bg       = isEdge ? C.accent : isMid ? C.accentDim : C.surface
-                const clr      = isEdge ? '#0b0d10' : isMid ? C.accentText : C.muted
-                const brd      = isMid ? `1px solid rgba(184,150,7,0.3)` : '1px solid transparent'
                 return (
-                  <button key={i} onClick={() => handleMonthClick(i)}
-                    style={{ background: bg, border: brd, borderRadius: '7px', padding: '5px 0', color: clr, fontSize: '11px', fontWeight: isEdge ? 800 : 600, cursor: 'pointer', transition: 'background 0.2s, color 0.2s, border 0.2s' }}>
-                    {m}
-                  </button>
+                  <Chip
+                    key={m} label={m} clickable onClick={() => handleMonthClick(i)}
+                    color={st !== 'none' ? 'primary' : 'default'}
+                    variant={st === 'edge' ? 'filled' : 'outlined'}
+                    sx={st === 'middle' ? { bgcolor: t => alpha(t.palette.primary.main, 0.12) } : undefined}
+                  />
                 )
               })}
-            </div>
+            </Box>
+            <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1.25 }}>
+              <Typography variant="caption" color="text.secondary" fontStyle="italic">{rangeHint}</Typography>
+              {range && <Chip size="small" icon={<EventRounded />} label={periodoLabel} color="primary" variant="outlined" />}
+            </Stack>
+          </Panel>
 
-            {/* label do período selecionado */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '10px', color: C.muted, fontStyle: 'italic' }}>{rangeHint}</span>
-              {range && (
-                <span style={{ fontSize: '11px', fontWeight: 800, color: C.accentText }}>
-                  <i className="fa-solid fa-calendar-week" style={{ marginRight: '4px' }} />{periodoLabel}
-                </span>
-              )}
-            </div>
-          </div>
+          {/* métricas */}
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: 'repeat(2, 1fr)', md: 'repeat(4, 1fr)' }, gap: 1.5 }}>
+            <MetricCard label="Faturamento" numericValue={faturamento} format={fmtBRL0} icon={<PaymentsRounded />} color="primary" />
+            <MetricCard label="Próximos" numericValue={proximos.length} icon={<EventRounded />} color="primary" delay={80} />
+            <MetricCard label="Realizados" numericValue={realizados.length} icon={<CheckCircleRounded />} color="success" delay={160} />
+            <MetricCard label="Cancelados" numericValue={cancelados.length} icon={<BlockRounded />} color="error" delay={240} />
+          </Box>
 
-          {/* ── cards de resumo ─────────────────────────────────── */}
-          <div style={{ display: 'flex', gap: '0.65rem', marginBottom: '0.65rem' }}>
-            <MetricCard label={`Faturamento`} numericValue={faturamento} format={fmt} icon="fa-solid fa-wallet" color={C.accentText} delay={0.05} />
-            <MetricCard label="Próximos" numericValue={proximos.length} icon="fa-solid fa-calendar-days" color={C.accentText} delay={0.1} />
-          </div>
-          <div style={{ display: 'flex', gap: '0.65rem', marginBottom: '1rem' }}>
-            <MetricCard label="Realizados" numericValue={realizados.length} icon="fa-solid fa-circle-check" color={C.success} delay={0.15} />
-            <MetricCard label="Cancelados" numericValue={cancelados.length} icon="fa-solid fa-ban" color={C.danger} delay={0.2} />
-          </div>
-
-          {/* ── shows por mês ───────────────────────────────────── */}
-          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: '14px', padding: '0.85rem 1rem', marginBottom: '0.75rem', animation: 'dashFadeUp 0.35s ease 0.25s both' }}>
-            <div style={{ color: C.muted, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-              Shows por mês — {year}
-            </div>
-            {showsPorMes.map(({ idx, label, count, valor }) => {
-              const st = monthState(idx)
-              const active = st !== 'none'
-              return (
-                <button key={idx} onClick={() => handleMonthClick(idx)}
-                  style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.45rem', width: '100%', background: active ? (st === 'edge' ? 'rgba(184,150,7,0.18)' : 'rgba(184,150,7,0.08)') : 'transparent', border: `1px solid ${active ? (st === 'edge' ? C.accent : 'rgba(184,150,7,0.25)') : 'transparent'}`, borderRadius: '7px', padding: '4px 6px', cursor: 'pointer', transition: 'background 0.2s, border 0.2s' }}>
-                  <span style={{ color: active ? C.accentText : C.muted, fontSize: '11px', fontWeight: active ? 800 : 400, width: '28px', flexShrink: 0, textAlign: 'left', transition: 'color 0.2s' }}>{label}</span>
-                  <MiniBar value={count} max={maxShows} color={active ? C.accent : C.surface} />
-                  <span style={{ color: count > 0 ? C.text : C.muted, fontSize: '12px', fontWeight: 700, width: '16px', textAlign: 'right', flexShrink: 0 }}>{count}</span>
-                  {valor > 0 && <span style={{ color: active ? C.accentText : C.muted, fontSize: '11px', width: '62px', textAlign: 'right', flexShrink: 0, transition: 'color 0.2s' }}>{fmt(valor)}</span>}
-                </button>
-              )
-            })}
-          </div>
-
-          {/* ── cidades ─────────────────────────────────────────── */}
-          {cidades.length > 0 && (
-            <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: '14px', padding: '0.85rem 1rem', marginBottom: '0.75rem', animation: 'dashFadeUp 0.35s ease 0.3s both' }}>
-              <div style={{ color: C.muted, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-                <i className="fa-solid fa-location-dot" style={{ marginRight: '5px' }} />Por cidade — {periodoLabel}
-              </div>
-              {cidades.map(([cidade, count]) => (
-                <div key={cidade} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.55rem' }}>
-                  <span style={{ color: C.soft, fontSize: '12px', width: '90px', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cidade}</span>
-                  <MiniBar value={count} max={maxCidade} color={C.accentText} />
-                  <span style={{ color: C.text, fontSize: '12px', fontWeight: 700, width: '16px', textAlign: 'right', flexShrink: 0 }}>{count}</span>
-                </div>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' }, gap: 2, alignItems: 'start' }}>
+            <Panel title={`Shows por mês — ${year}`} icon={<TrendingUpRounded fontSize="small" />} delay={100}>
+              {showsPorMes.map(({ idx, label, count, valor }) => (
+                <BarRow key={idx} label={label} value={count} max={maxShows}
+                  active={monthState(idx) !== 'none'} onClick={() => handleMonthClick(idx)}
+                  right={valor > 0 ? fmtBRL0(valor) : ''} />
               ))}
-            </div>
-          )}
+            </Panel>
 
-          {/* ── realizados vs cancelados ────────────────────────── */}
-          <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: '14px', padding: '0.85rem 1rem', marginBottom: '0.75rem', animation: 'dashFadeUp 0.35s ease 0.35s both' }}>
-            <div style={{ color: C.muted, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-              Realizados vs Cancelados — {periodoLabel}
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.55rem' }}>
-              <span style={{ color: C.success, fontSize: '11px', width: '80px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }}><i className="fa-solid fa-circle-check" /> Realizados</span>
-              <MiniBar value={realizados.length} max={Math.max(realizados.length, cancelados.length, 1)} color={C.success} />
-              <span style={{ color: C.text, fontSize: '12px', fontWeight: 700, width: '24px', textAlign: 'right', flexShrink: 0 }}>{realizados.length}</span>
-            </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.65rem' }}>
-              <span style={{ color: C.danger, fontSize: '11px', width: '80px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }}><i className="fa-solid fa-ban" /> Cancelados</span>
-              <MiniBar value={cancelados.length} max={Math.max(realizados.length, cancelados.length, 1)} color={C.danger} />
-              <span style={{ color: C.text, fontSize: '12px', fontWeight: 700, width: '24px', textAlign: 'right', flexShrink: 0 }}>{cancelados.length}</span>
-            </div>
-            <div style={{ color: C.muted, fontSize: '11px', textAlign: 'right' }}>
-              Taxa de cancelamento: <strong style={{ color: taxaCanc > 20 ? C.danger : C.muted }}>{taxaCanc}%</strong>
-            </div>
-          </div>
+            <Stack spacing={2}>
+              {cidades.length > 0 && (
+                <Panel title={`Por cidade — ${periodoLabel}`} icon={<LocationOnRounded fontSize="small" />} delay={150}>
+                  {cidades.map(([cidade, count]) => (
+                    <BarRow key={cidade} label={cidade} value={count} max={maxCidade} color="secondary" />
+                  ))}
+                </Panel>
+              )}
 
-          {/* ── tipo de show ────────────────────────────────────── */}
-          {(eletricos > 0 || acusticos > 0) && (
-            <div style={{ background: C.card, border: `1px solid ${C.border}`, borderRadius: '14px', padding: '0.85rem 1rem', animation: 'dashFadeUp 0.35s ease 0.4s both' }}>
-              <div style={{ color: C.muted, fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: '0.75rem' }}>
-                Tipo — {periodoLabel}
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginBottom: '0.55rem' }}>
-                <span style={{ color: C.accentText, fontSize: '11px', width: '80px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }}><i className="fa-solid fa-bolt" /> Elétrico</span>
-                <MiniBar value={eletricos} max={Math.max(eletricos, acusticos, 1)} color={C.accent} />
-                <span style={{ color: C.text, fontSize: '12px', fontWeight: 700, width: '24px', textAlign: 'right', flexShrink: 0 }}>{eletricos}</span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-                <span style={{ color: C.soft, fontSize: '11px', width: '80px', flexShrink: 0, display: 'flex', alignItems: 'center', gap: '4px' }}><i className="fa-solid fa-music" /> Acústico</span>
-                <MiniBar value={acusticos} max={Math.max(eletricos, acusticos, 1)} color={C.soft} />
-                <span style={{ color: C.text, fontSize: '12px', fontWeight: 700, width: '24px', textAlign: 'right', flexShrink: 0 }}>{acusticos}</span>
-              </div>
-            </div>
-          )}
-        </>
+              <Panel title={`Realizados vs cancelados — ${periodoLabel}`} icon={<InsightsRounded fontSize="small" />} delay={200}>
+                <BarRow label="Realizados" icon={<CheckCircleRounded sx={{ fontSize: 15 }} />} value={realizados.length} max={Math.max(realizados.length, cancelados.length, 1)} color="success" />
+                <BarRow label="Cancelados" icon={<BlockRounded sx={{ fontSize: 15 }} />} value={cancelados.length} max={Math.max(realizados.length, cancelados.length, 1)} color="error" />
+                <Typography variant="caption" color="text.secondary" sx={{ display: 'block', textAlign: 'right', mt: 0.5 }}>
+                  Taxa de cancelamento: <Box component="strong" sx={{ color: taxaCanc > 20 ? 'error.main' : 'text.primary' }}>{taxaCanc}%</Box>
+                </Typography>
+              </Panel>
+
+              {(eletricos > 0 || acusticos > 0) && (
+                <Panel title={`Tipo — ${periodoLabel}`} icon={<LibraryMusicRounded fontSize="small" />} delay={250}>
+                  <BarRow label="Elétrico" icon={<BoltRounded sx={{ fontSize: 15 }} />} value={eletricos} max={Math.max(eletricos, acusticos, 1)} />
+                  <BarRow label="Acústico" icon={<MusicNoteRounded sx={{ fontSize: 15 }} />} value={acusticos} max={Math.max(eletricos, acusticos, 1)} color="secondary" />
+                </Panel>
+              )}
+            </Stack>
+          </Box>
+        </Stack>
       )}
-    </div>
+    </Box>
   )
 }
 
 // ─── root ─────────────────────────────────────────────────────────────────────
 
 const TABS = [
-  { id: 'shows', icon: 'fa-solid fa-guitar', label: 'Shows' },
-  { id: 'bares', icon: 'fa-solid fa-house', label: 'Bares' },
-  { id: 'dashboard', icon: 'fa-solid fa-chart-bar', label: 'Dashboard' },
+  { id: 'shows', icon: <LibraryMusicRounded />, label: 'Shows', subtitle: 'Agenda de apresentações' },
+  { id: 'bares', icon: <StorefrontRounded />, label: 'Bares', subtitle: 'Fotos dos locais' },
+  { id: 'dashboard', icon: <InsightsRounded />, label: 'Dashboard', subtitle: 'Números da banda' },
 ]
 
-export default function AdminPage() {
-  const [loggedIn, setLoggedIn] = useState(null) // null = verificando, false = não logado, true = logado
+function AdminShell({ onLogout }) {
+  const theme = useTheme()
+  const desktop = useMediaQuery(theme.breakpoints.up('md'))
   const [tab, setTab] = useState('shows')
+  const current = TABS.find(t => t.id === tab)
+
+  const nav = (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: 1 }}>
+      <Stack direction="row" spacing={1.5} alignItems="center" sx={{ px: 2.5, height: 72 }}>
+        <Avatar src="/logo.png" variant="rounded" sx={{ width: 40, height: 40, borderRadius: '10px' }} />
+        <Box>
+          <Typography fontWeight={800} lineHeight={1.1}>Retrôvers</Typography>
+          <Typography variant="caption" color="text.secondary">Painel administrativo</Typography>
+        </Box>
+      </Stack>
+      <Divider />
+      <List sx={{ px: 1.5, py: 2, flex: 1 }}>
+        {TABS.map(t => (
+          <ListItemButton
+            key={t.id}
+            selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            sx={{
+              borderRadius: 2.5, mb: 0.5,
+              '&.Mui-selected': { bgcolor: a => alpha(a.palette.primary.main, 0.14), color: 'primary.light' },
+              '&.Mui-selected .MuiListItemIcon-root': { color: 'primary.light' },
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 40 }}>{t.icon}</ListItemIcon>
+            <ListItemText primary={t.label} slotProps={{ primary: { fontWeight: 700 } }} />
+          </ListItemButton>
+        ))}
+      </List>
+      <Box sx={{ p: 1.5 }}>
+        <Button fullWidth color="inherit" startIcon={<LogoutRounded />} onClick={onLogout} sx={{ justifyContent: 'flex-start', color: 'text.secondary' }}>
+          Sair
+        </Button>
+      </Box>
+    </Box>
+  )
+
+  return (
+    <Box sx={{ display: 'flex', minHeight: '100dvh', bgcolor: 'background.default' }}>
+      {desktop && (
+        <Drawer variant="permanent" sx={{ width: DRAWER_W, flexShrink: 0, '& .MuiDrawer-paper': { width: DRAWER_W, boxSizing: 'border-box' } }}>
+          {nav}
+        </Drawer>
+      )}
+
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <AppBar
+          position="sticky" elevation={0} color="transparent"
+          sx={{ backdropFilter: 'blur(14px)', bgcolor: t => alpha(t.palette.background.default, 0.8), borderBottom: 1, borderColor: 'divider' }}
+        >
+          <Toolbar sx={{ gap: 1.5 }}>
+            {!desktop && <Avatar src="/logo.png" variant="rounded" sx={{ width: 34, height: 34, borderRadius: '9px' }} />}
+            <Box sx={{ flex: 1, minWidth: 0 }}>
+              <Typography variant="h6" lineHeight={1.15} noWrap>{current.label}</Typography>
+              <Typography variant="caption" color="text.secondary" noWrap component="div">{current.subtitle}</Typography>
+            </Box>
+            {!desktop && (
+              <Tooltip title="Sair">
+                <IconButton onClick={onLogout} aria-label="Sair"><LogoutRounded /></IconButton>
+              </Tooltip>
+            )}
+          </Toolbar>
+        </AppBar>
+
+        <Box component="main" sx={{ p: { xs: 2, md: 4 }, pb: { xs: 12, md: 4 }, maxWidth: 1100, mx: 'auto' }}>
+          <Fade in key={tab} timeout={350}>
+            <Box>
+              {tab === 'shows' && <ShowsTab />}
+              {tab === 'bares' && <BaresTab />}
+              {tab === 'dashboard' && <DashboardTab />}
+            </Box>
+          </Fade>
+        </Box>
+      </Box>
+
+      {!desktop && (
+        <Paper elevation={0} sx={{ position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: 30, borderTop: 1, borderColor: 'divider', pb: 'env(safe-area-inset-bottom)' }}>
+          <BottomNavigation showLabels value={tab} onChange={(_, v) => setTab(v)} sx={{ bgcolor: 'background.paper', height: 64 }}>
+            {TABS.map(t => <BottomNavigationAction key={t.id} value={t.id} label={t.label} icon={t.icon} />)}
+          </BottomNavigation>
+        </Paper>
+      )}
+    </Box>
+  )
+}
+
+export default function AdminPage() {
+  const [loggedIn, setLoggedIn] = useState(null) // null = verificando
 
   useEffect(() => {
     fetch('/api/auth')
       .then(r => setLoggedIn(r.ok))
       .catch(() => setLoggedIn(false))
   }, [])
-
-  function login() { setLoggedIn(true) }
 
   async function logout() {
     await fetch('/api/auth', { method: 'DELETE' })
@@ -1666,46 +1818,18 @@ export default function AdminPage() {
 
   if (loggedIn === null) {
     return (
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', minHeight: '100dvh', background: '#0b0d10' }}>
-        <span style={{ color: '#9aa3ad', fontSize: '14px' }}>Verificando sessão...</span>
-      </div>
+      <Box sx={{ minHeight: '100dvh', display: 'grid', placeItems: 'center', bgcolor: 'background.default' }}>
+        <Stack alignItems="center" spacing={2}>
+          <CircularProgress />
+          <Typography variant="body2" color="text.secondary">Verificando sessão...</Typography>
+        </Stack>
+      </Box>
     )
   }
 
-  if (!loggedIn) return <LoginScreen onLogin={login} />
-
-  const tabTitle = TABS.find(t => t.id === tab)
-
   return (
-    <div style={{ background: C.bg, minHeight: '100dvh', color: C.text, fontFamily: 'system-ui, -apple-system, sans-serif', fontSize: '14px' }}>
-      {/* top bar */}
-      <header style={{ position: 'sticky', top: 0, zIndex: 30, background: C.card, borderBottom: `1px solid ${C.border}`, height: `${TOP_H}px`, display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 1.25rem' }}>
-        <span style={{ fontWeight: 900, fontSize: '1rem', color: C.text, display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <i className={tabTitle?.icon} /> {tabTitle?.label}
-        </span>
-        <button onClick={logout}
-          style={{ background: C.surface, border: 'none', borderRadius: '8px', color: C.muted, padding: '0.45rem 1rem', cursor: 'pointer', fontWeight: 700, fontSize: '12px', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-          <i className="fa-solid fa-right-from-bracket" /> Sair
-        </button>
-      </header>
-
-      {/* content */}
-      <main style={{ padding: '1rem', maxWidth: '430px', margin: '0 auto' }}>
-        {tab === 'shows'     && <ShowsTab key="shows" />}
-        {tab === 'bares'     && <BaresTab key="bares" />}
-        {tab === 'dashboard' && <DashboardTab key="dashboard" />}
-      </main>
-
-      {/* bottom nav */}
-      <nav style={{ position: 'fixed', bottom: 0, left: '50%', transform: 'translateX(-50%)', width: '100%', maxWidth: '430px', height: `${NAV_H}px`, background: C.card, borderTop: `1px solid ${C.border}`, display: 'flex', zIndex: 30 }}>
-        {TABS.map(({ id, icon, label }) => (
-          <button key={id} onClick={() => setTab(id)}
-            style={{ flex: 1, background: 'none', border: 'none', cursor: 'pointer', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px', color: tab === id ? C.accentText : C.muted, borderTop: `2px solid ${tab === id ? C.accent : 'transparent'}`, paddingTop: '2px' }}>
-            <span style={{ fontSize: '1.25rem', lineHeight: 1 }}><i className={icon} /></span>
-            <span style={{ fontSize: '11px', fontWeight: 700 }}>{label}</span>
-          </button>
-        ))}
-      </nav>
-    </div>
+    <FeedbackProvider>
+      {loggedIn ? <AdminShell onLogout={logout} /> : <LoginScreen onLogin={() => setLoggedIn(true)} />}
+    </FeedbackProvider>
   )
 }
