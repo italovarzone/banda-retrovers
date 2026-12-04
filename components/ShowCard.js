@@ -96,11 +96,11 @@ export default function ShowCard({ show }){
             const hasPost = typeof show.postUrl === 'string' && show.postUrl.trim().length > 0
             if (hasPost) {
               return (
-                <a className="btn btn-accent" href={show.postUrl} target="_blank" rel="noopener noreferrer">Instragram</a>
+                <a className="btn btn-accent" href={show.postUrl} target="_blank" rel="noopener noreferrer">Instagram</a>
               )
             }
             return (
-              <button className="btn btn-accent" disabled title="Sem publicação disponível">Instragram</button>
+              <button className="btn btn-accent" disabled title="Sem publicação disponível">Instagram</button>
             )
           })()}
         </div>

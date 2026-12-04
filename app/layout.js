@@ -1,7 +1,8 @@
 import './globals.css'
-import { Inter } from 'next/font/google'
+import { Inter, Bebas_Neue } from 'next/font/google'
 
-const inter = Inter({ subsets: ['latin'] })
+const inter = Inter({ subsets: ['latin'], variable: '--font-sans' })
+const display = Bebas_Neue({ subsets: ['latin'], weight: '400', variable: '--font-display' })
 
 export const metadata = {
   metadataBase: new URL('https://retrovers.com.br'),
@@ -9,14 +10,15 @@ export const metadata = {
     default: 'Retrovers',
     template: '%s | Retrovers',
   },
-  description: 'Rock nacional dos anos 80, 90 e 2000 — shows em formatos acústico e elétrico em Araras, Leme e região.',
+  description: 'Rock nacional da Jovem Guarda aos anos 2000 — shows em formatos acústico e elétrico em Araras, Leme e região.',
   keywords: [
-    'Retrovers', 'Banda Retrovers', 'banda', 'rock nacional', 'anos 80', 'anos 90', 'anos 2000', 'cover', 'acústico', 'elétrico', 'Araras', 'Leme', 'SP', 'show ao vivo'
+    'Retrovers', 'Banda Retrovers', 'banda', 'rock nacional', 'jovem guarda', 'anos 60', 'anos 70', 'anos 80', 'anos 90', 'anos 2000', 'cover', 'acústico', 'elétrico', 'Araras', 'Leme', 'SP', 'show ao vivo'
   ],
   authors: [
     { name: 'Ítalo Varzone' },
     { name: 'Davi Ligero' },
-    { name: 'Matheus Frugis' }
+    { name: 'Matheus Frugis' },
+    { name: 'Bruno Rosolem' }
   ],
   creator: 'Retrovers',
   publisher: 'Retrovers',
@@ -33,7 +35,7 @@ export const metadata = {
     url: 'https://retrovers.com.br/',
     title: 'Retrovers',
     siteName: 'Retrovers',
-    description: 'Rock nacional dos anos 80, 90 e 2000 — acústico e elétrico.',
+    description: 'Rock nacional da Jovem Guarda aos anos 2000 — acústico e elétrico.',
     images: [
       { url: '/logo.png', width: 1200, height: 630, alt: 'Retrovers' }
     ],
@@ -42,7 +44,7 @@ export const metadata = {
   twitter: {
     card: 'summary_large_image',
     title: 'Retrovers',
-    description: 'Rock nacional dos anos 80, 90 e 2000 — acústico e elétrico.',
+    description: 'Rock nacional da Jovem Guarda aos anos 2000 — acústico e elétrico.',
     images: ['/logo.png'],
   },
   robots: {
@@ -72,7 +74,7 @@ export const metadata = {
 
 export default function RootLayout({ children }) {
   return (
-    <html lang="pt-BR">
+    <html lang="pt-BR" className={`${inter.variable} ${display.variable}`}>
       <head>
         <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.7.2/css/all.min.css" crossOrigin="anonymous" referrerPolicy="no-referrer" />
       </head>
