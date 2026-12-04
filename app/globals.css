@@ -312,14 +312,15 @@ img {
 }
 .hero-bg {
   position: absolute;
-  inset: 0;
+  inset: -3%;
   z-index: -3;
   pointer-events: none;
-  opacity: 0.12;
-  background: url("/images/logo-mark.png") center 42% / min(560px, 92vw) auto no-repeat;
-  mask-image: radial-gradient(closest-side, black 55%, transparent 100%);
-  -webkit-mask-image: radial-gradient(closest-side, black 55%, transparent 100%);
-  animation: ken-burns 22s ease-in-out infinite alternate;
+  animation: ken-burns 24s ease-in-out infinite alternate;
+}
+.hero-photo {
+  object-fit: cover;
+  object-position: 50% 45%;
+  filter: brightness(0.42) saturate(0.85) contrast(1.05);
 }
 .hero::before {
   content: "";
@@ -327,8 +328,8 @@ img {
   inset: 0;
   z-index: -2;
   background:
-    linear-gradient(180deg, transparent 60%, var(--bg) 100%),
-    radial-gradient(120% 80% at 50% 100%, transparent 30%, rgba(11, 13, 16, 0.6) 100%);
+    linear-gradient(180deg, rgba(11, 13, 16, 0.55) 0%, rgba(11, 13, 16, 0.2) 45%, var(--bg) 100%),
+    radial-gradient(120% 90% at 50% 50%, transparent 35%, rgba(11, 13, 16, 0.75) 100%);
 }
 .hero-glow {
   position: absolute;
