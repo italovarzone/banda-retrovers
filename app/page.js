@@ -178,6 +178,7 @@ export default async function Page() {
       {/* Hero */}
       <section className="hero">
         <div className="hero-bg" aria-hidden>
+          <Image src="/images/sobre-banda.webp" alt="" fill quality={40} className="hero-photo-blur" sizes="50vw" />
           <Image src="/images/sobre-banda.webp" alt="" fill priority quality={90} className="hero-photo" sizes="100vw" />
         </div>
         <div className="hero-glow" aria-hidden />
