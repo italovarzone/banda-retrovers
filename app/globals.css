@@ -317,12 +317,6 @@ img {
   pointer-events: none;
   animation: ken-burns 24s ease-in-out infinite alternate;
 }
-.hero-photo-blur {
-  display: none;
-  object-fit: cover;
-  filter: blur(28px) brightness(0.3) saturate(0.8);
-  transform: scale(1.15);
-}
 .hero-photo {
   object-fit: cover;
   object-position: 50% 45%;
@@ -448,32 +442,26 @@ img {
   animation: scroll-dot 1.8s ease-in-out infinite;
 }
 
-/* No celular a foto aparece inteira no topo e o texto fica abaixo */
+/* No celular: foto inteira, escurecida e esfumada, atrás do título */
 @media (max-width: 760px) {
-  .hero {
-    align-content: end;
-    padding-top: calc(var(--header-h) + 66.7vw + 1.5rem);
-    padding-bottom: 5rem;
-  }
   .hero-bg {
-    inset: 0;
+    inset: auto 0 auto 0;
+    top: 43%;
+    translate: 0 -50%;
+    aspect-ratio: 3 / 2;
     animation: none;
-  }
-  .hero-photo-blur {
-    display: block;
+    -webkit-mask-image: linear-gradient(180deg, transparent 0%, black 22%, black 78%, transparent 100%);
+    mask-image: linear-gradient(180deg, transparent 0%, black 22%, black 78%, transparent 100%);
   }
   .hero-photo {
-    object-fit: contain;
-    object-position: 50% var(--header-h);
-    filter: brightness(0.9) contrast(1.04);
-    -webkit-mask-image: linear-gradient(180deg, black calc(var(--header-h) + 55vw), transparent calc(var(--header-h) + 67vw));
-    mask-image: linear-gradient(180deg, black calc(var(--header-h) + 55vw), transparent calc(var(--header-h) + 67vw));
+    object-fit: cover;
+    object-position: 50% 50%;
+    transform: scale(1.04);
+    animation: ken-burns 24s ease-in-out infinite alternate;
   }
   .hero::before {
-    background: linear-gradient(180deg, rgba(11, 13, 16, 0.35) 0%, transparent calc(var(--header-h) + 10vw), transparent 45%, var(--bg) 100%);
-  }
-  .scroll-cue {
-    display: none;
+    background: radial-gradient(120% 70% at 50% 45%, transparent 40%, rgba(11, 13, 16, 0.7) 100%),
+      linear-gradient(180deg, transparent 70%, var(--bg) 100%);
   }
 }
 
